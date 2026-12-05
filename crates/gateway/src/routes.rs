@@ -1,5 +1,3 @@
-//! HTTP surface: discovery, free quoting, and the x402-gated endpoint.
-
 use std::sync::Arc;
 
 use axum::Json;
@@ -23,37 +21,21 @@ use crate::ledger::SpendLedger;
 use crate::mandate_guard::{self, AnyResolver};
 use crate::quotes::QuoteStore;
 
-/// Shared state for every handler.
 #[derive(Clone)]
 pub struct AppState {
-    /// Provider configuration.
     pub config: Arc<Config>,
-    /// Issued quotes.
     pub quotes: Arc<QuoteStore>,
-    /// Settlement receipts and mandate refusals, served by `GET /v1/receipts`
-    /// and `GET /v1/refusals`.
     pub receipts: Arc<ReceiptLog>,
-    /// HCS publisher, when enabled — the mandate guard sends refusals here so
-    /// the topic records every decision, not just settlements.
     pub hcs: Option<tokio::sync::mpsc::UnboundedSender<HcsMessage>>,
-    /// The mandate guard gating `/v1/infer`, when `MANDATE_MODE != off`.
     pub mandate: Option<Arc<MandateGuard<AnyResolver>>>,
-    /// The mock resolver backing the guard, when `MANDATE_MODE = mock` —
-    /// exposed so `/v1/mandate/seed` and `/v1/mandate/revoke` can drive a
-    /// live demo without a deployed ENSv2 registry.
     pub mandate_mock: Option<Arc<MockResolver>>,
-    /// Spending so far per mandate node, replayed from HCS.
     pub ledger: Arc<SpendLedger>,
-    /// The Docker compute broker, when `COMPUTE_BACKEND=docker`.
     pub broker: Option<Arc<Broker>>,
-    /// The Compose stack this provider repairs, when `OPS_COMPOSE_FILE` is set.
     pub ops: Option<Arc<Ops>>,
-    /// Picks the upstream model, when there's an upstream.
     pub models: Option<Arc<common::models::ModelPicker>>,
 }
 
 impl AppState {
-    /// The model being served now: the picker's choice, else the configured name.
     #[must_use]
     pub fn model(&self) -> String {
         self.models.as_ref().map_or_else(|| self.config.model.clone(), |m| m.current())
@@ -64,7 +46,6 @@ pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()
 }
 
-/// `GET /.well-known/x402` — how an agent discovers this provider.
 pub async fn manifest(State(state): State<AppState>) -> Json<ServiceManifest> {
     let cfg = &state.config;
     Json(ServiceManifest {
@@ -87,13 +68,7 @@ pub async fn manifest(State(state): State<AppState>) -> Json<ServiceManifest> {
     })
 }
 
-/// `POST /v1/quote` — free, and the only place a price is decided.
-///
-/// Metering happens here: the prompt is tokenised and priced against the
-/// published schedule. The resulting quote id is what makes the 402 on
-/// `/v1/infer` specific to this prompt rather than a flat per-call fee.
 pub async fn quote(State(state): State<AppState>, Json(body): Json<QuoteRequest>) -> Response {
-    // Ops providers price one repair on their stack.
     if let Some(ops) = &state.ops {
         let Some(action) = body.action else {
             return error(StatusCode::BAD_REQUEST, "this provider sells repairs; send an action {action, service}");
@@ -120,7 +95,6 @@ pub async fn quote(State(state): State<AppState>, Json(body): Json<QuoteRequest>
         .into_response();
     }
 
-    // Compute providers price a job (image, command, minutes), not a prompt.
     if let Some(broker) = &state.broker {
         let Some(job) = body.job else {
             return error(StatusCode::BAD_REQUEST, "this provider sells compute; send a job {image, command, minutes}");
@@ -180,21 +154,12 @@ pub async fn quote(State(state): State<AppState>, Json(body): Json<QuoteRequest>
     .into_response()
 }
 
-/// Query string of the gated endpoint.
 #[derive(Debug, Deserialize)]
 pub struct InferQuery {
-    /// Quote id issued by `POST /v1/quote`.
     pub quote: Option<String>,
-    /// ENS subname of the agent spending against its mandate.
     pub agent: Option<String>,
 }
 
-/// `POST /v1/infer?quote=<id>` — runs only after x402 payment is verified.
-///
-/// The x402 layer has already priced, verified, and (in `authorization` flow)
-/// is about to settle this request. Redeeming the quote here is what stops a
-/// paid quote from being replayed, and what rejects requests the dynamic
-/// pricer could not price.
 pub async fn infer(State(state): State<AppState>, Query(query): Query<InferQuery>) -> Response {
     let Some(quote_id) = query.quote else {
         return error(StatusCode::BAD_REQUEST, "missing ?quote=<id>");
@@ -207,8 +172,6 @@ pub async fn infer(State(state): State<AppState>, Query(query): Query<InferQuery
 
     let cfg = &state.config;
 
-    // Ops: run the repair. If Docker fails, the 502 means the payment is
-    // never settled.
     if let Some(action) = &quote.action {
         let Some(ops) = &state.ops else {
             return error(StatusCode::BAD_GATEWAY, "ops backend unavailable");
@@ -242,8 +205,6 @@ pub async fn infer(State(state): State<AppState>, Query(query): Query<InferQuery
         };
     }
 
-    // Compute: start (or extend) the container. If Docker fails, the 502
-    // means the payment is never settled.
     if let Some(job) = &quote.job {
         let Some(broker) = &state.broker else {
             return error(StatusCode::BAD_GATEWAY, "compute backend unavailable");
@@ -321,17 +282,14 @@ pub async fn infer(State(state): State<AppState>, Query(query): Query<InferQuery
     .into_response()
 }
 
-/// `GET /v1/receipts` — the settlement audit trail this provider has written.
 pub async fn receipts(State(state): State<AppState>) -> Json<Vec<Receipt>> {
     Json(state.receipts.snapshot())
 }
 
-/// `GET /v1/refusals` — payments the mandate guard blocked, newest last.
 pub async fn refusals(State(state): State<AppState>) -> Json<Vec<Refusal>> {
     Json(state.receipts.refusals())
 }
 
-/// `GET /v1/resources` — the containers this compute provider is running.
 pub async fn resources(State(state): State<AppState>) -> Response {
     match &state.broker {
         Some(broker) => Json(broker.list().await).into_response(),
@@ -339,8 +297,6 @@ pub async fn resources(State(state): State<AppState>) -> Response {
     }
 }
 
-/// `POST /v1/resources/{id}/stop` — the owner's kill switch for one container.
-/// Unauthenticated: fine on localhost, put it behind auth anywhere else.
 pub async fn stop_resource(
     State(state): State<AppState>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -354,8 +310,6 @@ pub async fn stop_resource(
     }
 }
 
-/// `GET /v1/ops/health` — the stack right now. Free: watching costs
-/// nothing, only repairs are paid for.
 pub async fn ops_health(State(state): State<AppState>) -> Response {
     match &state.ops {
         Some(ops) => Json(ops.health().await).into_response(),
@@ -363,16 +317,11 @@ pub async fn ops_health(State(state): State<AppState>) -> Response {
     }
 }
 
-/// Body of `POST /v1/ops/chaos`.
 #[derive(Debug, Deserialize)]
 pub struct ChaosRequest {
-    /// `kill-cache`, `stop-api`, `freeze-web` or `reset`.
     pub scenario: String,
 }
 
-/// `POST /v1/ops/chaos` — breaks the stack on purpose, for a demo (or
-/// `reset` brings it back). Off unless `OPS_CHAOS` allows it; unpaid and
-/// unauthenticated, so keep it on localhost.
 pub async fn ops_chaos(State(state): State<AppState>, Json(body): Json<ChaosRequest>) -> Response {
     let Some(ops) = &state.ops else {
         return error(StatusCode::NOT_FOUND, "this provider doesn't run a stack");
@@ -386,7 +335,6 @@ pub async fn ops_chaos(State(state): State<AppState>, Json(body): Json<ChaosRequ
     }
 }
 
-/// `GET /v1/ops/scenarios` — the outages `POST /v1/ops/chaos` can cause.
 pub async fn ops_scenarios(State(state): State<AppState>) -> Response {
     let enabled = state.ops.as_ref().is_some_and(|o| o.chaos_enabled());
     Json(serde_json::json!({
@@ -396,29 +344,20 @@ pub async fn ops_scenarios(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
-/// Body of `POST /v1/authorize`.
 #[derive(Debug, Deserialize)]
 pub struct AuthorizeRequest {
-    /// ENS name of the agent that would spend.
     pub agent: String,
-    /// Atomic units of the asset.
     pub amount: u64,
-    /// Service category; defaults to what this provider sells.
     pub service: Option<String>,
-    /// Asset symbol or token id; defaults to what this provider is paid in.
     pub asset: Option<String>,
 }
 
-/// `POST /v1/authorize` — runs the policy engine without paying, recording
-/// or reserving anything. The same evaluation `/v1/infer` runs before it
-/// names a price, so a simulation can't disagree with the real thing.
 pub async fn authorize(State(state): State<AppState>, Json(body): Json<AuthorizeRequest>) -> Response {
     if state.mandate.is_none() {
         return error(StatusCode::NOT_FOUND, "this gateway runs without a mandate guard (MANDATE_MODE=off)");
     }
     let cfg = &state.config;
     let asset = body.asset.as_deref().map(|given| {
-        // Accept a symbol or an id; anything unknown is compared as given.
         [&cfg.asset, &cfg.tree_asset]
             .into_iter()
             .find(|a| a.symbol.eq_ignore_ascii_case(given) || a.id.eq_ignore_ascii_case(given))
@@ -459,37 +398,24 @@ pub async fn authorize(State(state): State<AppState>, Json(body): Json<Authorize
     .into_response()
 }
 
-/// Body of `POST /v1/mandate/seed`.
 #[derive(Debug, Deserialize)]
 pub struct SeedMandateRequest {
-    /// ENS subname this node governs.
     pub name: String,
-    /// Spending budget, in atomic units.
     pub budget: u64,
-    /// Services this node's subtree may spend against.
     #[serde(default)]
     pub allowed_services: Vec<String>,
-    /// Rate limit, in atomic units per minute.
     #[serde(default)]
     pub rate_per_minute: u64,
-    /// Ceiling on a single call; defaults to `budget` when zero/omitted.
     #[serde(default)]
     pub max_per_call: u64,
-    /// Seconds from now until this node expires.
     pub expires_in_secs: i64,
-    /// Parent subname, or omit/null to make this the root.
     pub parent: Option<String>,
-    /// Services still allowed while quarantined (empty: frozen).
     #[serde(default)]
     pub quarantine_allows: Vec<String>,
-    /// Per-call ceiling while quarantined (0: frozen).
     #[serde(default)]
     pub quarantine_max_per_call: u64,
 }
 
-/// `POST /v1/mandate/seed` — mock-mode only. Registers or replaces a node in
-/// the demo mandate tree, since there's no live ENSv2 registry to register
-/// against yet.
 pub async fn mandate_seed(
     State(state): State<AppState>,
     Json(body): Json<SeedMandateRequest>,
@@ -529,16 +455,11 @@ pub async fn mandate_seed(
     Json(serde_json::json!({ "seeded": body.name })).into_response()
 }
 
-/// Body of `POST /v1/mandate/revoke`.
 #[derive(Debug, Deserialize)]
 pub struct RevokeMandateRequest {
-    /// ENS subname to revoke immediately.
     pub name: String,
 }
 
-/// `POST /v1/mandate/revoke` — mock-mode only. Expires a node right now, so
-/// the very next `/v1/infer` call anywhere under it in the tree is blocked —
-/// live, mid-payment if need be. This is the demo.
 pub async fn mandate_revoke(
     State(state): State<AppState>,
     Json(body): Json<RevokeMandateRequest>,
@@ -553,19 +474,13 @@ pub async fn mandate_revoke(
     Json(serde_json::json!({ "revoked": body.name })).into_response()
 }
 
-/// Body of `POST /v1/mandate/quarantine`.
 #[derive(Debug, Deserialize)]
 pub struct QuarantineMandateRequest {
-    /// ENS subname to quarantine or clear.
     pub name: String,
-    /// Where the untrusted input came from. Omit, empty or `"0"` to clear.
     #[serde(default)]
     pub reason: Option<String>,
 }
 
-/// `POST /v1/mandate/quarantine`, mock mode only. Does what writing the
-/// node's `quarantined` text record does on ENS: while set, nothing at or
-/// under the node can spend.
 pub async fn mandate_quarantine(
     State(state): State<AppState>,
     Json(body): Json<QuarantineMandateRequest>,

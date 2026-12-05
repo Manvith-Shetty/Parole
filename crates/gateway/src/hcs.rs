@@ -1,10 +1,3 @@
-//! Settlement receipts, published to the Hedera Consensus Service.
-//!
-//! Every settled payment produces a receipt tying an on-chain transfer to the
-//! metered work it bought. Receipts go to an HCS topic, so the audit trail is
-//! independently verifiable — anyone can replay the topic through a mirror node
-//! without trusting this server.
-
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
@@ -19,19 +12,6 @@ use crate::env::{Config, HcsConfig};
 use crate::ledger::SpendLedger;
 use crate::quotes::QuoteStore;
 
-/// Parses a Hedera private key in any of the formats the portal and SDKs emit.
-///
-/// DER-encoded keys are self-describing and always parse correctly. A raw,
-/// undecorated 32-byte hex string is not — it's valid input for both curves,
-/// and `PrivateKey::from_str`/`from_bytes` silently assumes Ed25519 for it,
-/// which misparses the ECDSA keys the Hedera portal now hands out by
-/// default. Trying `from_str_ecdsa` before `from_str_ed25519` (and before
-/// the ambiguous generic `from_str`) makes that common case correct; a
-/// genuinely Ed25519 raw hex key still parses fine via the later fallback.
-///
-/// # Errors
-///
-/// Returns an error when the string is not a recognisable key.
 pub fn parse_private_key(raw: &str) -> Result<PrivateKey> {
     let trimmed = raw.trim();
     let s = trimmed.strip_prefix("0x").unwrap_or(trimmed);
@@ -47,11 +27,6 @@ pub fn parse_private_key(raw: &str) -> Result<PrivateKey> {
     .context("could not parse Hedera private key")
 }
 
-/// Builds an SDK client for the configured network with an operator set.
-///
-/// # Errors
-///
-/// Returns an error when the account id or key cannot be parsed.
 pub fn client_for(network: &str, account_id: &str, private_key: &str) -> Result<Client> {
     let client = if network.contains("mainnet") {
         Client::for_mainnet()
@@ -65,11 +40,8 @@ pub fn client_for(network: &str, account_id: &str, private_key: &str) -> Result<
     Ok(client)
 }
 
-/// How many entries of each kind [`ReceiptLog`] keeps.
 const LOG_CAPACITY: usize = 100;
 
-/// Receipts and refusals held in memory so `GET /v1/receipts` and
-/// `GET /v1/refusals` work even without HCS.
 #[derive(Debug, Default)]
 pub struct ReceiptLog {
     entries: Mutex<Vec<Receipt>>,
@@ -86,12 +58,10 @@ fn push_capped<T>(log: &Mutex<Vec<T>>, item: T) {
 }
 
 impl ReceiptLog {
-    /// Appends a receipt, keeping the most recent 100.
     pub fn push(&self, receipt: Receipt) {
         push_capped(&self.entries, receipt);
     }
 
-    /// Snapshot of the receipt log, newest last.
     #[must_use]
     pub fn snapshot(&self) -> Vec<Receipt> {
         self.entries
@@ -100,12 +70,10 @@ impl ReceiptLog {
             .clone()
     }
 
-    /// Appends a refusal, keeping the most recent 100.
     pub fn push_refusal(&self, refusal: Refusal) {
         push_capped(&self.refusals, refusal);
     }
 
-    /// Snapshot of the refusal log, newest last.
     #[must_use]
     pub fn refusals(&self) -> Vec<Refusal> {
         self.refusals
@@ -115,17 +83,11 @@ impl ReceiptLog {
     }
 }
 
-/// Anything the gateway writes to its HCS topic. Receipts and refusals share
-/// one topic; readers tell them apart by each message's `kind` field.
 #[derive(Debug, Clone)]
 pub enum HcsMessage {
-    /// A settled payment.
     Receipt(Receipt),
-    /// A payment the mandate guard refused.
     Refusal(Refusal),
-    /// This provider registering itself for discovery.
     Announce(ServiceAnnouncement),
-    /// A compute resource ending.
     Teardown(ComputeEvent),
 }
 
@@ -158,15 +120,6 @@ impl HcsMessage {
     }
 }
 
-/// Spawns a task that submits receipts and refusals to an HCS topic.
-///
-/// Returns the sender half; dropping every sender ends the task. Submission is
-/// off the request path on purpose: a topic hiccup must not fail a request the
-/// buyer already paid for.
-///
-/// # Errors
-///
-/// Returns an error when the client or topic id cannot be built.
 pub fn spawn_publisher(
     network: &str,
     cfg: &HcsConfig,
@@ -203,7 +156,6 @@ pub fn spawn_publisher(
     Ok(tx)
 }
 
-/// This provider's registration, as published to the topic.
 #[must_use]
 pub fn announcement(cfg: &Config, per_minute: Option<u64>) -> ServiceAnnouncement {
     ServiceAnnouncement {
@@ -220,7 +172,6 @@ pub fn announcement(cfg: &Config, per_minute: Option<u64>) -> ServiceAnnouncemen
     }
 }
 
-/// Resource-server hook that turns each successful settlement into a receipt.
 pub struct ReceiptHook {
     provider: String,
     pay_to: String,
@@ -232,7 +183,6 @@ pub struct ReceiptHook {
 }
 
 impl ReceiptHook {
-    /// Wires the hook to the quote store, the in-memory log, and optionally HCS.
     #[must_use]
     pub fn new(
         cfg: &Config,
@@ -253,7 +203,6 @@ impl ReceiptHook {
     }
 }
 
-/// Pulls `quote` out of the resource URL the 402 was issued for.
 fn quote_id_from(resource_url: Option<&str>) -> Option<String> {
     let url = url::Url::parse(resource_url?).ok()?;
     url.query_pairs()
@@ -261,7 +210,6 @@ fn quote_id_from(resource_url: Option<&str>) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
-/// Current time as RFC 3339, or empty if formatting ever fails.
 pub fn now_rfc3339() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)

@@ -1,6 +1,3 @@
-// Mirrors the wire types in crates/meter/src/lib.rs and the request/response
-// bodies in crates/gateway/src/routes.rs.
-
 export interface AssetInfo {
   id: string
   symbol: string
@@ -26,14 +23,12 @@ export interface ServiceManifest {
   facilitator: string
   receipts_topic: string | null
   x402_version: number
-  /** `inference`, `compute`, `data` — what `allowedServices` is checked against. */
   category?: string
   description?: string
   compute?: { per_minute: number; max_minutes: number; images: string[]; limits: string }
   ops?: { project: string; per_action: number; actions: string[]; services: string[] }
 }
 
-/** A provider registering itself on the HCS topic — mirrors `meter::ServiceAnnouncement`. */
 export interface ServiceAnnouncement {
   kind: string
   provider: string
@@ -55,7 +50,6 @@ export interface PolicyCheck {
   detail?: string
 }
 
-/** `POST /v1/authorize` — the policy engine's answer, without paying. */
 export interface PolicyDecision {
   approved: boolean
   agent: string
@@ -67,7 +61,6 @@ export interface PolicyDecision {
   violation: string | null
   checks: PolicyCheck[]
   path: MandateHop[]
-  /** Atomic units each node on the path has already spent (its subtree's roll-up). */
   spent: Record<string, number>
   ledger_error: string | null
   provider: string
@@ -101,7 +94,6 @@ export interface Receipt {
   resource?: string
 }
 
-/** A compute container ending — mirrors `meter::ComputeEvent`. */
 export interface ComputeEvent {
   kind: string
   provider: string
@@ -111,8 +103,6 @@ export interface ComputeEvent {
   at: string
 }
 
-/** A payment the mandate guard blocked before any price tag was issued —
- * mirrors `meter::Refusal`. Published to the same HCS topic as receipts. */
 export interface Refusal {
   kind: string
   provider: string
@@ -143,8 +133,6 @@ export interface RevokeMandateRequest {
   name: string
 }
 
-/** Client-tracked view of a seeded node — see hooks/useMandateTree.ts for why
- * this is tracked locally rather than read from the gateway. */
 export interface TrackedMandateNode {
   name: string
   parent: string | null

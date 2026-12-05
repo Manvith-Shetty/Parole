@@ -1,5 +1,3 @@
-# Builds and runs the `agent-runner` binary (what the dashboard calls via /runner).
-# Deploy this as its own Railway service with "Dockerfile Path" = Dockerfile.runner
 FROM rust:1-bookworm AS build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     protobuf-compiler libprotobuf-dev pkg-config libssl-dev cmake \

@@ -1,21 +1,3 @@
-//! Associates a Hedera account with the payment token — testnet USDC
-//! (0.0.429274) by default — so faucets and transfers that insist on an
-//! explicit association will deliver to it. Accounts with automatic
-//! association slots can already *receive* the token; this makes the
-//! association explicit, which some senders check for.
-//!
-//! Signs with the account's own key, read from the `.env` in the directory
-//! it's run from:
-//!
-//! ```bash
-//! cd crates/agent   && cargo run -p agent --bin associate-token   # the agents' payer
-//! cd crates/gateway && cargo run -p agent --bin associate-token   # the gateway's pay_to
-//! ```
-//!
-//! Uses `HEDERA_ACCOUNT_ID` / `HEDERA_PRIVATE_KEY`, falling back to
-//! `HEDERA_OPERATOR_ID` / `HEDERA_OPERATOR_KEY`. `TOKEN_ID` and
-//! `HEDERA_NETWORK` (default `testnet`) are optional.
-
 use agent::client::Wallet;
 use anyhow::{Context, Result};
 use hedera::{Client, Status, TokenAssociateTransaction, TokenId};

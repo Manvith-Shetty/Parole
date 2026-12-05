@@ -8,14 +8,6 @@ import type {
   ServiceManifest,
 } from './types'
 
-// By default every call goes through same-origin /api — in dev,
-// vite.config.ts proxies that to the gateway (GATEWAY_PROXY_TARGET, default
-// http://localhost:4021); in production, whatever serves the built dist/
-// needs to proxy /api/* the same way (see .env.example).
-//
-// Set VITE_GATEWAY_URL at build time to skip the proxy and call the gateway
-// directly instead — only once the gateway sends CORS headers for this
-// origin, which it doesn't yet.
 const BASE = config.gatewayUrl
 
 export class ApiError extends Error {
@@ -34,7 +26,6 @@ async function json<T>(response: Response): Promise<T> {
       const body = JSON.parse(text) as { error?: string }
       if (body.error) message = body.error
     } catch {
-      // body wasn't JSON — use the raw text as-is
     }
     throw new ApiError(response.status, message || response.statusText)
   }
@@ -53,7 +44,6 @@ export function getRefusals(): Promise<Refusal[]> {
   return fetch(`${BASE}/v1/refusals`).then(json<Refusal[]>)
 }
 
-/** Runs the gateway's policy engine without paying, recording or reserving anything. */
 export function authorize(body: {
   agent: string
   amount: number
@@ -83,13 +73,11 @@ export function revokeMandate(body: RevokeMandateRequest): Promise<{ revoked: st
   }).then(json<{ revoked: string }>)
 }
 
-/** `<explorer>/<net>/transaction/<id>` for a settled transaction. */
 export function hashscanTx(network: string, transaction: string): string {
   const net = network.includes('mainnet') ? 'mainnet' : 'testnet'
   return `${config.hashscanBaseUrl}/${net}/transaction/${transaction}`
 }
 
-/** `<explorer>/<net>/topic/<id>` for the HCS receipts topic. */
 export function hashscanTopic(network: string, topic: string): string {
   const net = network.includes('mainnet') ? 'mainnet' : 'testnet'
   return `${config.hashscanBaseUrl}/${net}/topic/${topic}`

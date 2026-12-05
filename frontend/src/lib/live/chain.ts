@@ -1,9 +1,3 @@
-/**
- * The chain the ENSv2 tree lives on, from VITE_ENS_CHAIN_ID. Sepolia and
- * mainnet use viem's definitions; any other id gets one built from the
- * VITE_ENS_* settings (name, RPC, explorer, Multicall3).
- */
-
 import { defineChain, type Chain } from 'viem'
 import { mainnet, sepolia } from 'viem/chains'
 import { config } from '../config'

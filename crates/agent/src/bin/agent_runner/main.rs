@@ -1,34 +1,3 @@
-//! Agent runner: the demo buyer behind an HTTP endpoint, so the dashboard can
-//! start a real paid request and watch it happen step by step.
-//!
-//! It holds the shared agent wallet (the same `HEDERA_ACCOUNT_ID` /
-//! `HEDERA_PRIVATE_KEY` as the `agent` binary) and runs the same flow:
-//! discover every provider, price the prompt, pick the cheapest quote the
-//! budget covers, ask the gated endpoint what it wants, then pay over x402.
-//! Each step is streamed to the caller as a server-sent event.
-//!
-//! ```bash
-//! cargo run -p agent --bin agent-runner
-//! ```
-//!
-//! Providers are discovered from the HCS topic, where every gateway announces
-//! itself on start, plus any listed in `PROVIDERS`. Before paying, the runner
-//! asks each candidate's policy engine (`POST /v1/authorize`) whether the
-//! agent may buy there, and only the cheapest authorized quote is paid.
-//!
-//! Endpoints:
-//! - `GET  /v1/runner`    — payer, providers and the per-run ceiling.
-//! - `GET  /v1/providers` — every discovered provider and its manifest.
-//! - `POST /v1/run`       — `{ agent, service?, prompt?, max_output_tokens?, budget_atomic? }`,
-//!   answered with `text/event-stream`.
-//! - `GET|POST /v1/autopilot`, `POST /v1/autopilot/respond`,
-//!   `POST /v1/autopilot/chaos` — three agents keeping a Compose stack
-//!   alive; see `autopilot.rs`.
-//!
-//! It spends real money from the shared wallet, so it runs one request at a
-//! time, caps every run at `RUNNER_MAX_ATOMIC`, and — when `RUNNER_TOKEN` is
-//! set — only answers callers that send it as a bearer token.
-
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -56,35 +25,24 @@ use tokio::sync::{Mutex, mpsc};
 use tokio_stream::StreamExt as _;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
-/// Shortest gap between two runs, so a stuck button can't drain the wallet.
 const MIN_GAP: Duration = Duration::from_secs(2);
 const MAX_PROMPT_CHARS: usize = 2_000;
 const DEFAULT_PROMPT: &str = "Explain Hedera's hashgraph consensus in three sentences.";
-/// How long to wait for a settlement's receipt to reach consensus on HCS.
 const AUDIT_WAIT: Duration = Duration::from_secs(30);
 
 struct Runner {
     wallet: Wallet,
-    /// Always shopped, on top of whatever the topic announces.
     providers: Vec<String>,
     mirror_url: String,
-    /// Topic to discover providers on and confirm receipts against.
     topic_id: Option<String>,
     max_atomic: u64,
     max_output_tokens: u64,
     token: Option<String>,
-    /// Hugging Face token for the planner (turns a task into a job).
-    /// Picks the planner model from Hugging Face's live catalog, when
-    /// `HF_TOKEN` is set.
     planner: Option<Arc<ModelPicker>>,
-    /// Held for the whole run; also remembers when the last one finished.
     busy: Arc<Mutex<Option<Instant>>>,
-    /// The three agents keeping the ops stack alive, and what they've done.
     autopilot: autopilot::Config,
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
-    /// Quarantines agents that read untrusted text (`QUARANTINE_MODE`).
     watcher: taint::Watcher,
-    /// The trading agent on Sepolia, when configured.
     trader: Option<trader::Trader>,
 }
 
@@ -92,11 +50,7 @@ struct Runner {
 struct RunRequest {
     agent: String,
     service: Option<String>,
-    /// Compute: an explicit job (or an `extend`). Planned from the prompt
-    /// when missing.
     job: Option<JobSpec>,
-    /// Only shop at this provider (base URL) — extensions must go back to
-    /// the provider running the resource.
     provider: Option<String>,
     prompt: Option<String>,
     max_output_tokens: Option<u64>,
@@ -138,7 +92,6 @@ async fn main() -> Result<()> {
             .ok()
             .filter(|t| !t.trim().is_empty())
             .map(|token| {
-                // Preferences, then any live model (`auto`): see common::models.
                 let spec: String = get_from_env_unsafe("PLANNER_MODEL")
                     .unwrap_or_else(|_| "meta-llama/Llama-3.1-8B-Instruct,auto".into());
                 Arc::new(ModelPicker::new("https://router.huggingface.co/v1", Some(token), &spec))
@@ -207,7 +160,6 @@ fn authorized(runner: &Runner, headers: &HeaderMap) -> bool {
         .is_some_and(|given| given == expected)
 }
 
-/// Dotted lowercase labels (`sub.agent.root`), nothing else.
 fn valid_agent_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
@@ -239,11 +191,8 @@ async fn providers_route(State(runner): State<Arc<Runner>>) -> Json<Value> {
     Json(json!({ "providers": found.iter().map(Discovered::to_json).collect::<Vec<_>>() }))
 }
 
-/// One provider as discovery found it.
 struct Discovered {
     base_url: String,
-    /// `hcs` when it announced itself on the topic, `configured` when it's
-    /// only in `PROVIDERS`.
     source: &'static str,
     manifest: Result<ServiceManifest, String>,
 }
@@ -269,7 +218,6 @@ struct MirrorMessage {
     message: String,
 }
 
-/// The newest `limit` messages on the topic, decoded, newest first.
 async fn topic_messages(runner: &Runner, topic: &str, limit: u32) -> Result<Vec<(MirrorMessage, Value)>> {
     let url = format!(
         "{}/api/v1/topics/{topic}/messages?limit={limit}&order=desc",
@@ -294,8 +242,6 @@ async fn topic_messages(runner: &Runner, topic: &str, limit: u32) -> Result<Vec<
         .collect())
 }
 
-/// Providers announced on the topic plus the configured ones, each with its
-/// live manifest (or why it didn't answer).
 async fn discover(runner: &Runner) -> Vec<Discovered> {
     let http = reqwest::Client::new();
     let fetch = |base: String| {
@@ -322,7 +268,6 @@ async fn discover(runner: &Runner) -> Vec<Discovered> {
         found.insert(base.clone(), Discovered { base_url: base, source: "configured", manifest });
     }
 
-    // The registry topic: configured, or whatever the providers publish to.
     let topic = runner.topic_id.clone().or_else(|| {
         found
             .values()
@@ -353,8 +298,6 @@ async fn discover(runner: &Runner) -> Vec<Discovered> {
     found.into_values().collect()
 }
 
-/// Asks `offer`'s gateway whether `agent` may pay it. Dry run: nothing is
-/// recorded or reserved.
 async fn authorize(offer: &Offer, agent: &str) -> Result<Value> {
     let base = offer.manifest.base_url.trim_end_matches('/');
     let response = reqwest::Client::new()
@@ -369,7 +312,6 @@ async fn authorize(offer: &Offer, agent: &str) -> Result<Value> {
     Ok(body)
 }
 
-/// Waits for the settlement's receipt to appear on the topic.
 async fn await_receipt(runner: &Runner, topic: &str, transaction: &str) -> Option<(u64, String)> {
     let norm = |id: &str| id.replacen('@', "-", 1).replace('.', "-");
     let wanted = norm(transaction);
@@ -464,9 +406,6 @@ async fn run(
     Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
 
-/// Turns a task into a job the offer allows. Asks the planner model when a
-/// Hugging Face token is set; falls back to simple rules otherwise or if the
-/// model's answer doesn't fit the offer.
 async fn plan_job(runner: &Runner, task: &str, offers: &[ComputeOffer]) -> (JobSpec, String, Option<String>) {
     let images: Vec<String> = offers.iter().flat_map(|o| o.images.clone()).collect();
     let max_minutes = offers.iter().map(|o| o.max_minutes).max().unwrap_or(10).max(1);
@@ -489,9 +428,6 @@ async fn plan_job(runner: &Runner, task: &str, offers: &[ComputeOffer]) -> (JobS
     (rules_plan(task, &images, max_minutes), "rules".into(), None)
 }
 
-/// Asks the planner model for a job. If the model has been dropped
-/// upstream, picks another and asks once more. Returns the job and the
-/// model that planned it.
 async fn ask_planner(planner: &ModelPicker, task: &str, images: &[String], max_minutes: u64) -> Result<(JobSpec, String)> {
     let system = format!(
         "You plan container jobs for an infrastructure agent. Reply with one JSON object and nothing else: \
@@ -541,7 +477,6 @@ async fn ask_planner(planner: &ModelPicker, task: &str, images: &[String], max_m
     Ok((JobSpec { extend: None, ..job }, model))
 }
 
-/// Keyword rules, for when there's no planner model.
 fn rules_plan(task: &str, images: &[String], max_minutes: u64) -> JobSpec {
     let lower = task.to_lowercase();
     let pick = |needle: &str| images.iter().find(|i| i.contains(needle)).cloned();
@@ -561,7 +496,6 @@ fn rules_plan(task: &str, images: &[String], max_minutes: u64) -> JobSpec {
     JobSpec { image, command, minutes, extend: None }
 }
 
-/// `GET /v1/resources` — every discovered compute provider's containers.
 async fn resources_route(State(runner): State<Arc<Runner>>) -> Json<Value> {
     let http = reqwest::Client::new();
     let mut out = Vec::new();
@@ -585,8 +519,6 @@ struct StopRequest {
     id: String,
 }
 
-/// `POST /v1/resources/stop` — the owner's kill switch, forwarded to the
-/// provider running it (only providers discovery knows about).
 async fn stop_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, Json(body): Json<StopRequest>) -> Response {
     if !authorized(&runner, &headers) {
         return refuse(StatusCode::UNAUTHORIZED, "missing or wrong runner token");
@@ -607,38 +539,26 @@ async fn stop_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, Json(
     }
 }
 
-/// What one agent wants to buy.
 struct Order<'a> {
     agent: &'a str,
     service: &'a str,
     prompt: &'a str,
     max_output_tokens: u64,
     budget: u64,
-    /// Compute: the job (planned from the prompt when missing).
     job: Option<JobSpec>,
-    /// Ops: the repair.
     action: Option<OpsAction>,
-    /// Only shop at this provider (base URL).
     only_provider: Option<String>,
-    /// Wait for the receipt on HCS before returning. Off when the caller
-    /// has more to do and confirms the receipt in the background.
     await_audit: bool,
 }
 
-/// What a purchase paid for.
 struct Bought {
     result: Box<InferResponse>,
     settlement: Option<Settlement>,
-    /// Topic the receipt goes to.
     topic: Option<String>,
     amount: u64,
     asset: AssetInfo,
 }
 
-/// One purchase, narrated through `emit`: discover, quote, authorize, pay,
-/// execute, audit. Mirrors `bin/agent.rs`, plus the policy check up front.
-/// `None` when it stopped short of paying (no provider, over budget,
-/// denied, refused, failed) — `emit` has said why.
 async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> Result<Option<Bought>> {
     let Order { agent, service, prompt, max_output_tokens, budget, job, action, only_provider, await_audit } = order;
     let client = Client::new(runner.wallet.clone());
@@ -652,8 +572,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
         "max_output_tokens": max_output_tokens,
     }));
 
-    // 1. Discover: every provider on the topic or in PROVIDERS, then only
-    //    the ones selling this service.
     let found = discover(runner).await;
     emit(json!({
         "step": "discovered",
@@ -669,9 +587,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
         return Ok(None);
     }
 
-    // Compute sells jobs, not prompts: turn the task into one (image,
-    // command, minutes), within what the providers offer. The planner only
-    // proposes; Leash still decides whether it may be paid for.
     let offers_compute: Vec<ComputeOffer> = matching
         .iter()
         .filter_map(|d| d.manifest.as_ref().ok().and_then(|m| m.compute.clone()))
@@ -687,7 +602,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
         Some(job)
     };
 
-    // 2. Quote: price this prompt (or job) with each.
     let request = QuoteRequest {
         prompt: prompt.to_owned(),
         max_output_tokens,
@@ -740,10 +654,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
         return Ok(None);
     }
 
-    // 3–5. Authorize, pay, execute: Leash's policy engine decides per
-    //    provider, cheapest first, and the first approved quote is paid. If
-    //    that provider then fails, nothing settled, so the next approved
-    //    quote is tried.
     let mut first_denial: Option<Value> = None;
     let mut failed: usize = 0;
     let mut bought: Option<(&Offer, Box<InferResponse>, Option<Settlement>)> = None;
@@ -780,8 +690,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
             "quote_id": offer.quote.quote_id,
         }));
 
-        // The gated endpoint re-checks the mandate and names its price
-        // (402), then the signed transfer settles through the facilitator.
         match client.challenge(offer, agent).await? {
             Challenge::MandateRejected { reason } => {
                 emit(json!({ "step": "refused", "reason": reason }));
@@ -848,7 +756,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
         "base_url": chosen.manifest.base_url.trim_end_matches('/'),
     }));
 
-    // 6. Audit: the receipt reaching consensus on the topic.
     let topic = chosen.manifest.receipts_topic.clone().or_else(|| runner.topic_id.clone());
     if await_audit {
         audit(runner, topic.as_deref(), settlement.as_ref(), emit).await;
@@ -862,7 +769,6 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
     }))
 }
 
-/// Waits for a settlement's receipt on the topic and says how it went.
 async fn audit(runner: &Runner, topic: Option<&str>, settlement: Option<&Settlement>, emit: &impl Fn(Value)) {
     match (topic, settlement) {
         (Some(topic), Some(s)) => match await_receipt(runner, topic, &s.transaction).await {

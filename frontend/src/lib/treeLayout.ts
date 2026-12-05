@@ -19,7 +19,6 @@ export interface LaidOutEdge {
   childId: string
   from: { x: number; y: number }
   to: { x: number; y: number }
-  /** Authority carried down this edge — drives the stroke weight. */
   amount: number
 }
 
@@ -31,11 +30,6 @@ export interface TreeLayout {
   maxEdgeAmount: number
 }
 
-/**
- * Tidy top-down layout. Leaves are packed left to right; every parent is
- * centred over the span its children occupy, so the picture reads as
- * containment rather than as a generic org chart.
- */
 export function layoutTree(index: AgentIndex, rootId: string): TreeLayout {
   const nodes: LaidOutNode[] = []
   const edges: LaidOutEdge[] = []
@@ -86,7 +80,6 @@ export function layoutTree(index: AgentIndex, rootId: string): TreeLayout {
   return { nodes, edges, width, height, maxEdgeAmount }
 }
 
-/** Orthogonal connector with rounded corners, drawn parent-bottom to child-top. */
 export function edgePath(edge: LaidOutEdge): string {
   const { from, to } = edge
   const midY = from.y + V_GAP / 2

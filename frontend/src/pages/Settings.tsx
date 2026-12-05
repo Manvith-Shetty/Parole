@@ -108,7 +108,6 @@ function Fact({ label, value, href }: { label: string; value: string; href?: str
   )
 }
 
-/** Live mode: where the data comes from and which wallets are involved. */
 function LiveSettings() {
   const { live, notifications, setNotification } = useLeash()
   const { push } = useToast()

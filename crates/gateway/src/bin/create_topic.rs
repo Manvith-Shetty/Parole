@@ -1,10 +1,3 @@
-//! One-shot helper: creates the HCS topic that carries settlement receipts.
-//!
-//! ```bash
-//! cargo run -p gateway --bin create-topic
-//! # -> put the printed id in HCS_TOPIC_ID
-//! ```
-
 use anyhow::{Context, Result};
 use gateway::env::OperatorEnv;
 use gateway::hcs::{client_for, parse_private_key};

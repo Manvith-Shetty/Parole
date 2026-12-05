@@ -200,7 +200,6 @@ function Tile({ label, children, foot }: { label: string; children: ReactNode; f
   )
 }
 
-/** Spec §13: budget, utilization, expiration, parent, child count, status. */
 function OverviewTab({ agent }: { agent: Agent }) {
   const { index } = useLeash()
   const stats = statsFor(index, agent.id)
@@ -327,7 +326,6 @@ function PermissionsTab({ agentId }: { agentId: string }) {
   )
 }
 
-/** A live agent's permissions are its ENS text records, checked up the chain. */
 function LivePermissions({ agent }: { agent: Agent }) {
   const { index } = useLeash()
   const mandate = agent.mandate!

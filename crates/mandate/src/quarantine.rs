@@ -1,13 +1,3 @@
-//! Writes an agent's `quarantined` text record on its ENSv2 name.
-//!
-//! The watcher key holding this permission is delegated, per name, the right
-//! to edit exactly one record (`quarantined`) through ENSv2 Enhanced Access
-//! Control (`authorizeTextRoles`). It can freeze an agent and clear it again,
-//! but it can't touch `budget`, `allowedServices` or anything else. Every
-//! payment check (the gateway's [`MandateGuard`](crate::MandateGuard)) and
-//! every trade (`LeashLedger` on Sepolia) reads the record fresh, so a
-//! quarantine is enforced from the next block on, by whoever checks.
-
 use alloy::primitives::{Address, B256, keccak256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::signers::local::PrivateKeySigner;
@@ -28,10 +18,8 @@ sol! {
     }
 }
 
-/// The record every check reads.
 pub const QUARANTINE_KEY: &str = "quarantined";
 
-/// Sets and clears quarantines on a live ENSv2 tree.
 pub struct EnsQuarantiner {
     provider: DynProvider,
     top_registry: Address,
@@ -39,11 +27,6 @@ pub struct EnsQuarantiner {
 }
 
 impl EnsQuarantiner {
-    /// Connects with the watcher's key (hex, with or without `0x`).
-    ///
-    /// # Errors
-    ///
-    /// When the key doesn't parse.
     pub fn new(rpc_url: Url, top_registry: Address, watcher_key: &str) -> anyhow::Result<Self> {
         let signer: PrivateKeySigner = watcher_key.trim().trim_start_matches("0x").parse()?;
         let watcher = signer.address();
@@ -55,20 +38,11 @@ impl EnsQuarantiner {
         })
     }
 
-    /// The watcher's address, which must hold the `quarantined` text role on
-    /// every name it may freeze.
     #[must_use]
     pub const fn watcher(&self) -> Address {
         self.watcher
     }
 
-    /// Quarantines `ens_name` with `reason`, or clears it when `reason` is
-    /// `None`. Waits for the transaction to be mined and returns its hash.
-    ///
-    /// # Errors
-    ///
-    /// When the name doesn't resolve or the transaction fails (for example
-    /// because the watcher wasn't granted the role on this name).
     pub async fn set(&self, ens_name: &str, reason: Option<&str>) -> anyhow::Result<B256> {
         let resolver = self.resolver_of(ens_name).await?;
         let value = reason.map_or_else(|| "0".to_owned(), ToOwned::to_owned);
@@ -82,11 +56,6 @@ impl EnsQuarantiner {
         Ok(receipt.transaction_hash)
     }
 
-    /// The current record, as stored.
-    ///
-    /// # Errors
-    ///
-    /// When the name doesn't resolve or the read fails.
     pub async fn get(&self, ens_name: &str) -> anyhow::Result<String> {
         let resolver = self.resolver_of(ens_name).await?;
         Ok(IWatchResolver::new(resolver, self.provider.clone())
@@ -95,7 +64,6 @@ impl EnsQuarantiner {
             .await?)
     }
 
-    /// Walks down from the top registry to the resolver holding `ens_name`.
     async fn resolver_of(&self, ens_name: &str) -> anyhow::Result<Address> {
         let labels: Vec<&str> = ens_name.split('.').collect();
         anyhow::ensure!(labels.iter().all(|l| !l.is_empty()), "bad name {ens_name:?}");
@@ -129,7 +97,6 @@ mod tests {
 
     #[test]
     fn namehash_matches_the_registrar_and_ledger() {
-        // Same derivation as LeashLedger and DeployMandate: keccak(parent, keccak(label)).
         let root = keccak256([B256::ZERO.as_slice(), keccak256(b"root").as_slice()].concat());
         let agent = keccak256([root.as_slice(), keccak256(b"agent").as_slice()].concat());
         assert_eq!(namehash("agent.root"), agent);

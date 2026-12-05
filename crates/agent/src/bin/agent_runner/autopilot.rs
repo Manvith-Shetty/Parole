@@ -1,22 +1,3 @@
-//! Autopilot: three agents keep a Docker Compose stack alive, each acting
-//! under its own ENS mandate.
-//!
-//! - **Detector** (`AUTOPILOT_DETECT_AGENT`, default `watcher`) reads the
-//!   ops provider's free health endpoint every 2s. Watching costs nothing,
-//!   so it needs no spending authority.
-//! - **Diagnoser** (`AUTOPILOT_DIAGNOSE_AGENT`, default `sub.agent.root`)
-//!   buys LLM inference over x402 to find the root cause from the evidence
-//!   — container states, healthchecks, logs, the end-to-end probe — and
-//!   picks the fewest repairs from the provider's menu.
-//! - **Fixer** (`AUTOPILOT_FIX_AGENT`, default `agent.root`) buys those
-//!   repairs from the ops provider over x402. Its policy has to allow
-//!   `ops`; the diagnoser's shouldn't, so the agent that reasons can't act.
-//!
-//! The detector then confirms the stack is healthy. Every payment goes
-//! through the policy engine and lands on HCS like any other. Autopilot
-//! pauses itself after an incident it couldn't resolve, so a repair that
-//! doesn't work can't keep spending.
-
 use std::collections::VecDeque;
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -34,23 +15,18 @@ use super::taint::{self, Taint};
 use super::{Bought, Order, Runner, audit, authorized, discover, purchase, refuse};
 
 const WATCH_EVERY: Duration = Duration::from_secs(2);
-/// Consecutive failed checks before an incident opens, so a blip isn't one.
 const CONFIRM_CHECKS: u32 = 2;
-/// Quiet time after an incident closes before autopilot opens another.
 const COOLDOWN: Duration = Duration::from_secs(10);
 const REDISCOVER: Duration = Duration::from_secs(60);
-/// How long to keep looking when no ops provider was found.
 const RETRY_DISCOVERY: Duration = Duration::from_secs(15);
 const VERIFY_WAIT: Duration = Duration::from_secs(20);
 const MAX_ACTIONS: usize = 3;
 const HISTORY: usize = 10;
 
-/// Who the three agents are.
 pub(crate) struct Config {
     detect_agent: String,
     diagnose_agent: String,
     fix_agent: String,
-    /// Ops provider base URL; discovered on the topic when unset.
     provider: Option<String>,
     enabled_at_start: bool,
 }
@@ -85,7 +61,6 @@ struct Provider {
     found: Instant,
 }
 
-/// What autopilot sees and has done.
 #[derive(Default)]
 pub(crate) struct State {
     enabled: bool,
@@ -100,36 +75,24 @@ pub(crate) struct State {
     last_closed: Option<Instant>,
 }
 
-/// One outage, from detection to recovery (or to why it wasn't fixed).
 #[derive(Clone, Serialize)]
 struct Incident {
     id: String,
-    /// `autopilot` or `manual`.
     trigger: &'static str,
     opened_at: String,
     closed_at: Option<String>,
-    /// `diagnosing`, `fixing`, `verifying`, then `resolved`, `blocked`
-    /// (a policy or budget stopped a payment) or `failed`.
     status: &'static str,
     problems: Vec<String>,
     root_cause: Option<String>,
-    /// Model that diagnosed it, or `runbook`.
     diagnosed_by: Option<String>,
     actions: Vec<OpsAction>,
     outcome: Option<String>,
-    /// Atomic units paid across the incident.
     spent: u64,
     asset: Option<AssetInfo>,
-    /// Detection to verified recovery.
     mttr_ms: Option<u64>,
-    /// Untrusted text the diagnoser was shown (free-text log lines).
     taint: Vec<Taint>,
-    /// Agents this incident quarantined and hasn't cleared yet.
     quarantined: Vec<String>,
-    /// Repairs the tainted plan asked for that the clean plan didn't.
     dropped: Vec<OpsAction>,
-    /// Every step of every agent, in order, each tagged with its `stage`
-    /// (`detect`, `diagnose`, `fix`, `verify`) and `at_ms`.
     steps: Vec<Value>,
     #[serde(skip)]
     started: Option<Instant>,
@@ -139,8 +102,6 @@ fn lock(runner: &Runner) -> MutexGuard<'_, State> {
     runner.pilot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Applies `f` to incident `id`, open or already closed (receipts can
-/// reach HCS after an incident is over).
 fn update(runner: &Runner, id: &str, f: impl FnOnce(&mut Incident)) {
     let mut st = lock(runner);
     if let Some(incident) = st.current.as_mut().filter(|i| i.id == id) {
@@ -151,7 +112,6 @@ fn update(runner: &Runner, id: &str, f: impl FnOnce(&mut Incident)) {
 }
 
 fn push_step(runner: &Runner, id: &str, stage: &str, mut step: Value) {
-    // Discovery lists every manifest; the incident only needs the count.
     if step["step"] == "discovered" {
         let count = step["providers"].as_array().map_or(0, Vec::len);
         step = json!({ "step": "discovered", "count": count });
@@ -175,8 +135,6 @@ fn record_spend(runner: &Runner, id: &str, bought: &Bought) {
     });
 }
 
-/// Confirms a payment's receipt on HCS in the background and adds the
-/// result to the incident, so waiting for consensus doesn't slow the fix.
 fn spawn_audit(runner: &Arc<Runner>, id: &str, stage: &'static str, bought: &Bought) {
     let (runner, id) = (Arc::clone(runner), id.to_owned());
     let (topic, settlement) = (bought.topic.clone(), bought.settlement.clone());
@@ -186,8 +144,6 @@ fn spawn_audit(runner: &Arc<Runner>, id: &str, stage: &'static str, bought: &Bou
     });
 }
 
-/// Starts the detector: a health check every 2s, and — when autopilot is
-/// on and the stack has failed two checks in a row — a response.
 pub(crate) fn spawn_watcher(runner: Arc<Runner>) {
     lock(&runner).enabled = runner.autopilot.enabled_at_start;
     tokio::spawn(async move {
@@ -223,12 +179,11 @@ async fn watch_once(runner: &Arc<Runner>) {
         Err(error) => {
             let mut st = lock(runner);
             st.health_error = Some(format!("{} didn't answer its health check: {error:#}", provider.base_url));
-            st.provider = None; // find it again, it may have moved
+            st.provider = None;
         }
     }
 }
 
-/// The ops provider: `OPS_PROVIDER`, or the first one discovery finds.
 async fn ops_provider(runner: &Runner) -> Option<Provider> {
     {
         let st = lock(runner);
@@ -278,7 +233,6 @@ async fn fetch_health(base_url: &str) -> anyhow::Result<InfraHealth> {
         .await?)
 }
 
-/// Opens an incident with the detector's evidence. Caller holds the lock.
 fn open(runner: &Runner, st: &mut State, trigger: &'static str, health: &InfraHealth) -> String {
     let id = format!("inc-{}", &uuid_like()[..8]);
     let now = time_now();
@@ -314,13 +268,9 @@ fn open(runner: &Runner, st: &mut State, trigger: &'static str, health: &InfraHe
     id
 }
 
-/// Runs one response end to end, then closes the incident.
 async fn respond(runner: Arc<Runner>, id: String, budget: Option<u64>) {
-    // One paid flow at a time across the runner.
     let mut busy = Arc::clone(&runner.busy).lock_owned().await;
     let (status, outcome) = pipeline(&runner, &id, budget).await;
-    // Whatever happened, lift the quarantines this incident set: the
-    // untrusted text doesn't outlive the incident that read it.
     let still: Vec<String> = {
         let st = lock(&runner);
         st.current.as_ref().filter(|i| i.id == id).map(|i| i.quarantined.clone()).unwrap_or_default()
@@ -349,7 +299,6 @@ async fn respond(runner: Arc<Runner>, id: String, budget: Option<u64>) {
     }
 }
 
-/// A diagnosis: what's wrong and what to do about it.
 struct Plan {
     root_cause: String,
     actions: Vec<OpsAction>,
@@ -371,9 +320,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
         return ("failed", "the provider stopped selling repairs".into());
     };
 
-    // 2. Diagnose: the diagnoser buys inference over the evidence. Free-text
-    //    log lines are untrusted (anyone who can send a request can write
-    //    them), so reading them quarantines the diagnoser first.
     set_status(runner, id, "diagnosing");
     let (prompt, taints) = diagnosis_prompt(&offer, &health, true);
     let watching = runner.watcher.enabled() && !taints.is_empty();
@@ -400,10 +346,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
         "tainted": tainted,
     }));
 
-    // 2b. A model wrote that plan after reading untrusted text, so whoever
-    //     acts on it is quarantined too. The fixer tries it once, as v1
-    //     would have: the payment check must refuse it. Then a clean
-    //     diagnosis from structured health alone decides what's bought.
     if tainted {
         let why = format!("plan from {}", taint::reason(&taints));
         quarantine(runner, id, "fix", &cfg.fix_agent, Some(&why), "it would act on a plan written from untrusted text").await;
@@ -424,7 +366,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
             };
             match purchase(runner, order, &emit).await {
                 Ok(Some(bought)) => {
-                    // The check let it through: say so loudly, don't hide it.
                     record_spend(runner, id, &bought);
                     spawn_audit(runner, id, "fix", &bought);
                     push_step(runner, id, "fix", json!({ "step": "tainted_paid", "agent": cfg.fix_agent, "action": first }));
@@ -463,7 +404,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
         return ("failed", "No repair on the menu fits this outage.".into());
     }
 
-    // 3. Fix: the fixer buys each repair from the ops provider.
     set_status(runner, id, "fixing");
     for action in &plan.actions {
         let label = format!("{} {}", action.action, action.service);
@@ -503,7 +443,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
         }
     }
 
-    // 4. Verify: the detector confirms from the outside.
     set_status(runner, id, "verifying");
     let deadline = Instant::now() + VERIFY_WAIT;
     loop {
@@ -526,8 +465,6 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
     }
 }
 
-/// The diagnoser buys one diagnosis for `prompt`; the runbook decides when
-/// it can't (denied, no provider, unusable answer).
 async fn diagnose(
     runner: &Arc<Runner>,
     id: &str,
@@ -566,8 +503,6 @@ async fn diagnose(
     }
 }
 
-/// Quarantines `name` (or clears it, with `reason` `None`) through the
-/// watcher, and records it on the incident either way.
 async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, reason: Option<&str>, because: &str) {
     let providers: Vec<String> = discover(runner).await.into_iter().map(|d| d.base_url).collect();
     match runner.watcher.set(name, reason, &providers).await {
@@ -596,7 +531,6 @@ async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, rea
     }
 }
 
-/// Why the last purchase in `stage` stopped short, from its steps.
 fn stop_reason(runner: &Runner, id: &str, stage: &str) -> Option<String> {
     let st = lock(runner);
     let incident = st.current.as_ref().filter(|i| i.id == id)?;
@@ -615,9 +549,6 @@ fn stop_reason(runner: &Runner, id: &str, stage: &str) -> Option<String> {
     })
 }
 
-/// What the diagnoser is told: the stack, what's wrong, recent logs (when
-/// `with_logs`), and the repairs it may choose from. Returns the untrusted
-/// text it included, one entry per service whose log lines went in.
 fn diagnosis_prompt(offer: &OpsOffer, health: &InfraHealth, with_logs: bool) -> (String, Vec<Taint>) {
     let mut p = format!(
         "You are the diagnosis agent for the Docker Compose stack \"{}\".\nHow it fits together: {}\nServices, dependencies first: {}.\n\nWhat the monitor sees now:\n",
@@ -669,7 +600,6 @@ fn diagnosis_prompt(offer: &OpsOffer, health: &InfraHealth, with_logs: bool) -> 
     (p, taints)
 }
 
-/// Reads the model's plan, keeping only repairs the provider sells.
 fn parse_plan(text: &str, offer: &OpsOffer) -> Result<(String, Vec<OpsAction>), String> {
     #[derive(Deserialize)]
     struct Answer {
@@ -696,9 +626,6 @@ fn parse_plan(text: &str, offer: &OpsOffer) -> Result<(String, Vec<OpsAction>), 
     Ok((root_cause, actions))
 }
 
-/// The fallback: bring back what's down, dependencies first; if nothing
-/// is down, restart what's unhealthy; if only the probe fails, restart
-/// the front end.
 fn runbook(health: &InfraHealth, offer: &OpsOffer, note: Option<String>) -> Plan {
     let ordered = || offer.services.iter().filter_map(|name| health.services.iter().find(|s| &s.name == name));
     let mut actions: Vec<OpsAction> = ordered()
@@ -732,7 +659,6 @@ fn time_now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    // RFC 3339 is what the dashboard parses; build it without a time crate.
     let days = (secs / 86_400_000) as i64;
     let ms_of_day = secs % 86_400_000;
     let (y, m, d) = civil_from_days(days);
@@ -745,7 +671,6 @@ fn time_now() -> String {
     )
 }
 
-/// Days since 1970-01-01 to (year, month, day), proleptic Gregorian.
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
@@ -765,10 +690,6 @@ fn uuid_like() -> String {
     format!("{:016x}", (nanos as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15))
 }
 
-// ─── HTTP ────────────────────────────────────────────────────────────────
-
-/// `GET /v1/autopilot` — health, the three agents, the incident under way
-/// and the last ten.
 pub(crate) async fn state_route(AxumState(runner): AxumState<Arc<Runner>>) -> Json<Value> {
     let cfg = &runner.autopilot;
     let st = lock(&runner);
@@ -796,7 +717,6 @@ pub(crate) struct Toggle {
     enabled: bool,
 }
 
-/// `POST /v1/autopilot` — `{ enabled }`: let the agents respond on their own.
 pub(crate) async fn toggle_route(
     AxumState(runner): AxumState<Arc<Runner>>,
     headers: HeaderMap,
@@ -808,7 +728,7 @@ pub(crate) async fn toggle_route(
     let mut st = lock(&runner);
     st.enabled = body.enabled;
     st.paused_reason = None;
-    st.last_closed = None; // act on an outage that's already there
+    st.last_closed = None;
     Json(json!({ "enabled": st.enabled })).into_response()
 }
 
@@ -817,8 +737,6 @@ pub(crate) struct RespondRequest {
     budget_atomic: Option<u64>,
 }
 
-/// `POST /v1/autopilot/respond` — `{ budget_atomic? }`: respond to the
-/// outage now, once, whether or not autopilot is on.
 pub(crate) async fn respond_route(
     AxumState(runner): AxumState<Arc<Runner>>,
     headers: HeaderMap,
@@ -850,8 +768,6 @@ pub(crate) struct ChaosRequest {
     scenario: String,
 }
 
-/// `POST /v1/autopilot/chaos` — `{ scenario }`: break the stack on
-/// purpose, through the ops provider.
 pub(crate) async fn chaos_route(
     AxumState(runner): AxumState<Arc<Runner>>,
     headers: HeaderMap,
@@ -926,7 +842,6 @@ mod tests {
 
     #[test]
     fn the_runbook_fixes_the_cause_not_the_symptom() {
-        // A dead cache makes the API unhealthy: start the cache, leave the API.
         let h = stack(vec![svc("cache", "exited", ""), svc("api", "running", "unhealthy"), svc("web", "running", "healthy")], Some(503));
         assert_eq!(runbook(&h, &offer(), None).actions, vec![act("start", "cache")]);
 

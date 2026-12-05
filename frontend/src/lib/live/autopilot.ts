@@ -1,18 +1,10 @@
-/**
- * The agent runner's autopilot: three agents keeping a Docker Compose stack
- * alive. One watches (free), one buys a diagnosis from a model, one buys the
- * repair — each within its own ENS policy. See crates/agent/src/bin/agent_runner/autopilot.rs.
- */
-
 import { config } from '../config'
 import type { PolicyDecision } from '../gateway/types'
 import type { AssetInfo } from './runner'
 
 export interface ServiceHealth {
   name: string
-  /** `running`, `exited`, `paused`, `restarting`, `missing`. */
   state: string
-  /** Docker healthcheck: `healthy`, `unhealthy`, `starting`, or empty. */
   health: string
   status: string
   logs?: string
@@ -50,7 +42,6 @@ export interface OpsResult {
 
 export type Stage = 'detect' | 'diagnose' | 'fix' | 'verify'
 
-/** One step of one agent. The payment steps are the runner's usual ones. */
 export interface IncidentStep {
   stage: Stage
   step: string
@@ -136,7 +127,6 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     body = text ? JSON.parse(text) : null
   } catch {
-    // not JSON
   }
   if (!response.ok) {
     const message = (body as { error?: string } | null)?.error
@@ -154,9 +144,7 @@ export const getAutopilot = (signal?: AbortSignal) => send<AutopilotState>('/v1/
 export const setAutopilot = (enabled: boolean) =>
   send<{ enabled: boolean }>('/v1/autopilot', { method: 'POST', body: JSON.stringify({ enabled }) })
 
-/** Respond to the outage now, once, even with autopilot off. */
 export const respondNow = () => send<{ incident: string }>('/v1/autopilot/respond', { method: 'POST', body: '{}' })
 
-/** Break the stack on purpose (or `reset` it). */
 export const causeOutage = (scenario: string) =>
   send<{ ran: string }>('/v1/autopilot/chaos', { method: 'POST', body: JSON.stringify({ scenario }) })

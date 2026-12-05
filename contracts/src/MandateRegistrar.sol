@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice Minimal ENSv2 registry interface — only what MandateRegistrar needs.
-/// @dev Hand-written (no external deps) against docs.ens.domains/ensv2.
-///      `anyId` accepts a labelhash; role bitmap layout follows EAC.
 interface IENSRegistry {
     function register(
         string calldata label,
@@ -19,34 +16,16 @@ interface IENSRegistry {
     function getResolver(string calldata label) external view returns (address);
 }
 
-/// @notice Minimal ENSv2 resolver interface (ENSIP-5 text records only).
 interface IENSResolver {
     function text(bytes32 node, string calldata key) external view returns (string memory);
 }
 
-/// @title MandateRegistrar — recursive, on-chain-enforced agent mandate minting.
-/// @notice Mints non-transferable, expiring ENSv2 subnames where every child is
-/// a strict on-chain subset of its parent: child.budget <= parent.budget
-/// (read live from the parent's resolver text records) and child.expiry <=
-/// parent.expiry (read live from the parent registry). Revoking or expiring a
-/// parent needs no loop over children: any spend-check resolving up the chain
-/// sees the dead parent and halts, because the parent's own entry is gone.
-///
-/// @dev Parent bindings are owner-set once (`bindParent`): the (parentRegistry,
-/// parentLabel) pair maps to the parent namehash whose resolver holds the
-/// budget. Binding (not caller-supplied nodes) is what closes the
-/// rich-parent/poor-label spoof: callers can never substitute a different
-/// parent node at mint time.
 contract MandateRegistrar {
-    // EAC roles (docs.ens.domains/ensv2): regular nybbles only.
     uint256 private constant ROLE_SET_SUBREGISTRY = 1 << 20;
     uint256 private constant ROLE_SET_SUBREGISTRY_ADMIN = (1 << 20) << 128;
     uint256 private constant ROLE_SET_RESOLVER = 1 << 24;
     uint256 private constant ROLE_SET_RESOLVER_ADMIN = (1 << 24) << 128;
 
-    /// @notice Roles every mandate owner receives: hierarchy wiring + resolver
-    /// management. ROLE_CAN_TRANSFER_ADMIN is deliberately OMITTED, which is
-    /// what makes every mandate non-transferable (no transfer path exists).
     uint256 public constant MANDATE_ROLE_BITMAP =
         ROLE_SET_SUBREGISTRY |
         ROLE_SET_SUBREGISTRY_ADMIN |
@@ -59,7 +38,6 @@ contract MandateRegistrar {
 
     address public owner;
 
-    /// parentRegistry => parentLabelhash => parent namehash (0 = unbound).
     mapping(address => mapping(uint256 => bytes32)) public parentNodeFor;
 
     event ParentBound(address indexed parentRegistry, uint256 indexed parentLabelhash, bytes32 parentNode);
@@ -89,17 +67,11 @@ contract MandateRegistrar {
         _;
     }
 
-    /// @param registry Accepted for interface stability but intentionally
-    /// unused for authorization: EAC (not this contract) gates where minting
-    /// is allowed — registerChild targets any registry explicitly, and only
-    /// succeeds where the registry owner granted this contract ROLE_REGISTRAR.
     constructor(IENSRegistry registry) {
         REGISTRY = registry;
         owner = msg.sender;
     }
 
-    /// @notice Binds (parentRegistry, parentLabel) to the parent namehash whose
-    /// resolver text records are the source of truth for child budgets.
     function bindParent(address parentRegistry, string calldata parentLabel, bytes32 parentNode)
         external
         onlyOwner
@@ -109,9 +81,6 @@ contract MandateRegistrar {
         emit ParentBound(parentRegistry, labelhash, parentNode);
     }
 
-    /// @notice Mints a child mandate strictly inside its parent's budget+expiry.
-    /// @dev Fails closed on every edge: unbound/expired/unseeded parents,
-    /// non-numeric budget records, past expiries, taken labels.
     function registerChild(
         address targetRegistry,
         address parentRegistry,
@@ -147,9 +116,6 @@ contract MandateRegistrar {
         emit MandateRegistered(targetRegistry, label, nameOwner, resolver, expiry, budget, tokenId);
     }
 
-    /// @notice Strict ASCII uint parser: empty strings, signs, decimals and
-    /// non-digits all revert, so an unset/malformed budget record can never
-    /// mint an unbounded (or zero-confused) child.
     function _parseBudget(string memory raw) internal pure returns (uint64) {
         bytes memory b = bytes(raw);
         if (b.length == 0 || b.length > 20) revert BadBudgetRecord();

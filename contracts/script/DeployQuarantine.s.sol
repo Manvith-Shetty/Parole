@@ -22,8 +22,6 @@ address constant Q_USDC = 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238;
 address constant Q_WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
 address constant Q_PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
 address constant Q_UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
-// The approval proxy the Uniswap Trading API targets with x-permit2-disabled,
-// and Universal Router 2.1.2, which the API routes through on Sepolia.
 address constant Q_API_PROXY = 0x0000000085E102724e78eCd2F45DC9cA239Affad;
 address constant Q_UNIVERSAL_ROUTER_API = 0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3;
 
@@ -44,25 +42,10 @@ interface IQResolver {
     function authorizeTextRoles(bytes calldata toName, string calldata key, address account, bool grant) external;
 }
 
-/// @notice Leash v2 (Agentic Markets): a fresh mandate tree with quarantine
-/// and swap limits, plus the LeashLedger and one LeashAccount per agent.
-///
-///   root -> agent -> sub
-///
-/// - every name gets `swap` in allowedServices and swapBudget/swapMaxPerCall
-/// - while quarantined a name may only buy `quarantineAllows`, up to
-///   `quarantineMaxPerCall` (inference and small swaps; no ops or compute)
-/// - WATCHER may write only the `quarantined` record, on every name
-/// - TRADER_AGENT is the session key of the account bound to `sub.agent.root`
-///   (the trading agent); FIX_AGENT the one bound to `agent.root`
-///
-/// Env: DEPLOYER_KEY, WATCHER, TRADER_AGENT, FIX_AGENT. Run:
-///   forge script script/DeployQuarantine.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast
 contract DeployQuarantine {
     QVm internal constant vm = QVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     uint256 internal constant ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111;
     uint256 internal constant REGISTRAR_RENEW = (uint256(1) << 0) | (uint256(1) << 16);
-    /// Version tag in every CREATE2 salt, so this never collides with v1.
     bytes32 internal constant VERSION = keccak256("leash-v2-quarantine");
 
     struct Tree {
@@ -133,13 +116,10 @@ contract DeployQuarantine {
         t.l3.setParent(address(t.l2), "agent");
     }
 
-    /// Payments (Hedera, USDC atomic units) and swaps (Sepolia, USDC atomic units).
     function _records(Tree memory t) internal {
         _policy(t.r1, t.rootNode, "100000", "100000", "inference,compute,ops,swap", "500000000", "100000000");
         _policy(t.r2, t.agentNode, "50000", "50000", "inference,compute,ops,swap", "200000000", "50000000");
         _policy(t.r3, t.subNode, "10000", "5000", "inference,swap", "100000000", "25000000");
-        // While quarantined: everyone may still pay to think (inference), the
-        // trader may still make small trades, nobody may repair or rent.
         _quarantinePolicy(t.r1, t.rootNode, "inference,swap", "5000000");
         _quarantinePolicy(t.r2, t.agentNode, "inference,swap", "5000000");
         _quarantinePolicy(t.r3, t.subNode, "inference,swap", "5000000");
@@ -198,8 +178,6 @@ contract DeployQuarantine {
         ledger.bindAccount(address(fixAccount), agent);
     }
 
-    /// Where the agents may trade: the Universal Routers through Permit2, and
-    /// the Uniswap API's approval proxy through an exact, one-call approval.
     function _targets(LeashAccount account) internal {
         account.setTarget(Q_UNIVERSAL_ROUTER, LeashAccount.Approval.Permit2);
         account.setTarget(Q_UNIVERSAL_ROUTER_API, LeashAccount.Approval.Permit2);

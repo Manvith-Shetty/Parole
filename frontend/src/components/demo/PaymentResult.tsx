@@ -5,10 +5,6 @@ import { Modal, ModalFoot } from '../common/Modal'
 import { Button } from '../common/Button'
 import { config } from '../../lib/config'
 
-/**
- * The authorization read-out (spec §23). It answers "why?": the request, the
- * ceiling it was measured against, then the verdict.
- */
 export function PaymentResult({
   decision,
   onClose,

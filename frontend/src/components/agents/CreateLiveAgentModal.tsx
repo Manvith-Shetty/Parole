@@ -13,14 +13,8 @@ import { Modal, ModalFoot, ModalHead } from '../common/Modal'
 const STEPS = ['Identity', 'Authority', 'Permissions', 'Expiration'] as const
 type Step = 0 | 1 | 2 | 3
 
-/** Services the gateway can sell today; the record is free text on-chain. */
 const SERVICES = config.services
 
-/**
- * Mints a real child mandate on ENSv2 Sepolia. The MandateRegistrar enforces
- * the rules on-chain — budget ≤ parent's budget, expiry ≤ parent's expiry —
- * and this wizard mirrors them so the transaction doesn't fail on submit.
- */
 export function CreateLiveAgentModal({
   open,
   onClose,
@@ -54,9 +48,6 @@ export function CreateLiveAgentModal({
   const label = toLabel(name)
   const fullName = label && parent ? `${label}.${parent.name}` : ''
   const taken = Boolean(fullName && index[fullName])
-  // Parent available ≥ total child authority: what's already delegated to
-  // live children comes off the top. (The registrar checks each child against
-  // the parent's budget on its own; the sum is kept here.)
   const delegatedAlready = parent
     ? parent.children
         .map((id) => index[id])
@@ -68,7 +59,6 @@ export function CreateLiveAgentModal({
   const parentExpiry = parent?.expiresAt ? new Date(parent.expiresAt) : undefined
   const defaultExpiry = parentExpiry ? parentExpiry.toISOString().slice(0, 10) : ''
   const expiry = expiryDate || defaultExpiry
-  // End of the chosen day, clamped to the parent's exact expiry.
   const expiryMs = expiry
     ? Math.min(new Date(`${expiry}T23:59:00`).getTime(), parentExpiry?.getTime() ?? Infinity)
     : NaN

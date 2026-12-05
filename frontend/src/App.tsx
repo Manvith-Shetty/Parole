@@ -23,7 +23,6 @@ export default function App() {
                 <Route index element={<Overview />} />
                 <Route path="agents" element={<Agents />} />
                 <Route path="agents/:id" element={<AgentDetail />} />
-                {/* Spending lives on Overview and each agent's page now. */}
                 <Route path="spending" element={<Navigate to="/" replace />} />
                 <Route path="activity" element={<Activity />} />
                 <Route path="policies" element={<Policies />} />

@@ -103,7 +103,6 @@ function SourceLine({ label, ok, detail }: { label: string; ok: boolean; detail?
   )
 }
 
-/** Live mode: which networks are answering, and the one wallet agents pay from. */
 function LiveFooter() {
   const { live } = useLeash()
   const payer = live.snapshot?.payer
@@ -139,7 +138,6 @@ function LiveFooter() {
   )
 }
 
-/** The mark: the Leash logo badge — every place the brand appears. */
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">

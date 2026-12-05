@@ -9,15 +9,6 @@ const HEIGHT: Record<Size, string> = {
   lg: 'h-4',
 }
 
-/**
- * The authority meter — the one visual idea repeated everywhere in Leash.
- *
- *   ▓▓▓▓▓▓ spent, by this agent or anything beneath it
- *   ▒▒▒▒▒▒ delegated to children and not yet spent by them
- *   ░░░░░░ free to spend or delegate
- *
- * Reading left to right it says: what's gone, what's committed, what's left.
- */
 export function AuthorityMeter({
   authority,
   spent,
@@ -30,7 +21,6 @@ export function AuthorityMeter({
   spent: number
   reserved?: number
   size?: Size
-  /** Revoked or expired agents lose their colour but keep their shape. */
   muted?: boolean
   className?: string
 }) {
@@ -95,7 +85,6 @@ export function MeterLegend({
   )
 }
 
-/** A plain single-value bar for limits and quotas. */
 export function LimitBar({
   used,
   limit,

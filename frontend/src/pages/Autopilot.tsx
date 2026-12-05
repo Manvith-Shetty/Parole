@@ -25,10 +25,8 @@ import { useLeash } from '../lib/store'
 import { cx, money, timeAgo } from '../lib/utils'
 
 const POLL_MS = config.autopilotPollMs
-/** The tree's asset, until the ops provider says what it's paid in. */
 const TREE_ASSET: AssetInfo = { id: config.assetTokenId, symbol: config.assetSymbol, decimals: config.assetDecimals }
 
-/** What each service of the stack is, for people rather than Docker (VITE_STACK_SERVICE_LABELS). */
 const ROLE = config.serviceLabels
 
 type LaneState = 'waiting' | 'working' | 'done' | 'blocked' | 'failed' | 'skipped'
@@ -39,8 +37,6 @@ export function Autopilot() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  // When this page first saw the stack down, for the outage clock before
-  // an incident opens.
   const [downSince, setDownSince] = useState<number | null>(null)
 
   const apply = useCallback((next: AutopilotState) => {
@@ -196,9 +192,6 @@ function AutopilotSwitch({
   )
 }
 
-// ─── The stack ───────────────────────────────────────────────────────────
-
-/** VITE_SHOP_URL, else the origin the ops provider probes. */
 function shopLink(probeUrl: string): string {
   if (config.shopUrl) return config.shopUrl
   try {
@@ -246,7 +239,6 @@ function StackCard({
     )
   }
 
-  // The band: how long it's been down, who's on it, or how fast it came back.
   const since = current ? new Date(current.opened_at).getTime() : downSince
   let headline: ReactNode
   let sub: ReactNode
@@ -382,7 +374,6 @@ function ServiceTile({ service }: { service: ServiceHealth }) {
   )
 }
 
-/** One line on what the agents are doing right now. */
 function working(incident: Incident, state: AutopilotState): string {
   const last = incident.steps[incident.steps.length - 1]
   const who = { detect: state.agents.detect, diagnose: state.agents.diagnose, fix: state.agents.fix, verify: state.agents.detect }[
@@ -423,9 +414,6 @@ function stepVerb(step?: IncidentStep): string | null {
   }
 }
 
-// ─── Policies ────────────────────────────────────────────────────────────
-
-/** `null` when the policy engine couldn't be asked. */
 interface Grant {
   diagnoseInference?: PolicyDecision | null
   diagnoseOps?: PolicyDecision | null
@@ -455,7 +443,6 @@ function Permissions({ state, incident }: { state: AutopilotState; incident: Inc
   const grant = usePermissions(state, `${incident?.id}:${incident?.status}`)
   const fixDenied = grant?.fixOps && !grant.fixOps.approved
 
-  // Every node from the root down to the fixer that doesn't list `ops` yet.
   const chain = state.agents.fix.split('.').map((_, i, parts) => parts.slice(i).join('.')).reverse()
   const missing = chain.filter((name) => !(nodes[name]?.records?.allowedServices ?? []).includes('ops'))
 
@@ -495,7 +482,6 @@ function Permissions({ state, incident }: { state: AutopilotState; incident: Inc
   )
 }
 
-/** A policy answer as one line. `mustNot` marks what the agent shouldn't be able to buy. */
 function decisionLine(what: string, decision: PolicyDecision | null | undefined, mustNot = false): { text: string; ok?: boolean } {
   if (decision === undefined) return { text: `${what}: checking…` }
   if (decision === null) return { text: `${what}: couldn't ask the policy engine (is the gateway up?)` }
@@ -527,8 +513,6 @@ function AgentCard({ role, agent, lines }: { role: string; agent: string; lines:
     </div>
   )
 }
-
-// ─── The incident ────────────────────────────────────────────────────────
 
 function stepsOf(incident: Incident, stage: Stage): IncidentStep[] {
   return incident.steps.filter((s) => s.stage === stage)
@@ -686,8 +670,6 @@ function DetectLane({ incident }: { incident: Incident }) {
   )
 }
 
-/** What was paid, and to whom — only once a payment has settled. Providers
- *  that failed before it (unpaid) are listed first. */
 function Paid({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number, asset?: AssetInfo) => string }) {
   const selected = [...steps].reverse().find((s) => s.step === 'selected')
   const settled = find(steps, 'settled')
@@ -740,7 +722,6 @@ function Paid({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number, asset?:
   )
 }
 
-/** Why a purchase stopped short, if it did. */
 function stopped(steps: IncidentStep[], fmt: (a?: number, asset?: AssetInfo) => string): string | null {
   for (const s of [...steps].reverse()) {
     switch (s.step) {
@@ -802,7 +783,6 @@ function DiagnoseLane({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number,
 
 function FixLane({ incident, fmt }: { incident: Incident; fmt: (a?: number, asset?: AssetInfo) => string }) {
   const steps = stepsOf(incident, 'fix')
-  // One group per repair ordered.
   const groups: IncidentStep[][] = []
   for (const s of steps) {
     if (s.step === 'ordering' || groups.length === 0) groups.push([])
@@ -880,7 +860,6 @@ function ProbeLine({ health }: { health?: InfraHealth }) {
   )
 }
 
-/** One step as a sentence, for the full log. */
 function describe(s: IncidentStep, fmt: (a?: number, asset?: AssetInfo) => string): string {
   const x = s as IncidentStep & Record<string, unknown>
   switch (s.step) {
@@ -940,8 +919,6 @@ function describe(s: IncidentStep, fmt: (a?: number, asset?: AssetInfo) => strin
       return s.step
   }
 }
-
-// ─── History ─────────────────────────────────────────────────────────────
 
 function History({ incidents, asset }: { incidents: Incident[]; asset: AssetInfo }) {
   return (

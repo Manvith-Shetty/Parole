@@ -1,26 +1,12 @@
-//! The work being sold.
-//!
-//! Either an OpenAI-compatible upstream — Hugging Face's router when
-//! `HF_TOKEN` is set, or any server at `OPENAI_BASE_URL` (LM Studio, Ollama,
-//! vLLM), on whichever model `common::models` picked from its live catalog —
-//! or a deterministic local stub so the payment flow can be demoed
-//! without a model. What matters for x402 is that the handler runs only after
-//! payment is verified, and that settlement waits for it: if the model fails,
-//! the handler answers 502 and the payment is never settled.
-
 use anyhow::{Context, Result};
 use common::models::{ModelPicker, model_unavailable};
 use meter::{Usage, count_tokens};
 use serde::Deserialize;
 
-/// A generated completion plus its token accounting.
 #[derive(Debug, Clone)]
 pub struct Completion {
-    /// Generated text.
     pub text: String,
-    /// Tokens consumed by this request.
     pub usage: Usage,
-    /// Model that produced it.
     pub model: String,
 }
 
@@ -46,14 +32,6 @@ struct ApiUsage {
     completion_tokens: Option<u64>,
 }
 
-/// Runs `prompt`, capping generation at `max_output_tokens`, on the model
-/// the picker has chosen. If that model is no longer served, picks another
-/// and retries once — the payment settles only after this returns.
-///
-/// # Errors
-///
-/// Returns an error when the upstream is unreachable, returns a
-/// non-success status, or no model answers.
 pub async fn run(
     models: Option<&ModelPicker>,
     stub_model: &str,
@@ -78,7 +56,6 @@ pub async fn run(
 }
 
 enum Failure {
-    /// The upstream doesn't serve this model (any more).
     ModelGone(String),
     Other(anyhow::Error),
 }
@@ -154,8 +131,6 @@ async fn run_upstream(
     Ok(Completion { text, usage, model: model.to_owned() })
 }
 
-/// Drops a `<think>…</think>` block some reasoning models put before the
-/// answer, so the buyer gets the answer.
 fn strip_reasoning(text: &str) -> String {
     match (text.find("<think>"), text.find("</think>")) {
         (Some(start), Some(end)) if end > start => {
@@ -167,8 +142,6 @@ fn strip_reasoning(text: &str) -> String {
     }
 }
 
-/// Deterministic stand-in model: no network, no weights, but a real per-request
-/// output length so the usage numbers in the receipt are not fabricated.
 fn run_stub(model: &str, prompt: &str, max_output_tokens: u64) -> Completion {
     let words: Vec<&str> = prompt.split_whitespace().collect();
     let subject = words
@@ -191,7 +164,6 @@ fn run_stub(model: &str, prompt: &str, max_output_tokens: u64) -> Completion {
          to replace this stub with real inference.",
     );
 
-    // Respect the output budget the buyer paid for.
     let budget = (max_output_tokens.saturating_mul(4)) as usize;
     if text.chars().count() > budget {
         text = text.chars().take(budget).collect();

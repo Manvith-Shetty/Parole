@@ -20,7 +20,6 @@ out['max per call 0.0025'] = await typeInto('#live-per-call', '0.0025')
 out['rate 0.00001'] = await typeInto('#live-rate', '0.00001')
 out['live step-3 Continue enabled'] = await p.$$eval('button', (bs) => !bs.find((x) => x.textContent === 'Continue').disabled)
 
-// demo wizard
 await p.keyboard.press('Escape'); await wait(300)
 await clickText('Demo Mode'); await wait(800)
 await clickText('Create Agent'); await wait(300)

@@ -1,16 +1,3 @@
-//! The compute broker: rents out real containers (local Docker), prepaid by
-//! the minute over x402, torn down when the time runs out.
-//!
-//! The agent never holds infrastructure credentials. It pays for a job
-//! (`image`, `command`, `minutes`); the broker starts the container with
-//! CPU, memory and process limits and a deadline; a reaper removes it when
-//! the deadline passes — or sooner, when the agent that paid for it loses
-//! its authority. Paying for more minutes (`extend`) is a new payment, so it
-//! goes through the policy engine like the first one.
-//!
-//! Enabled with `COMPUTE_BACKEND=docker`. Talks to Docker through its CLI,
-//! so there's nothing to link against.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,7 +26,6 @@ struct Tracked {
     expires: OffsetDateTime,
 }
 
-/// Docker-backed compute, sold by the minute.
 pub struct Broker {
     provider: String,
     offer: ComputeOffer,
@@ -50,11 +36,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    /// A broker when `COMPUTE_BACKEND=docker`, else `None`.
-    ///
-    /// `COMPUTE_IMAGES` (allowlist), `COMPUTE_PER_MINUTE` (atomic units),
-    /// `COMPUTE_MAX_MINUTES`, `COMPUTE_CPUS` and `COMPUTE_MEMORY` shape the
-    /// offer; `default_per_minute` is used when the price isn't set.
     #[must_use]
     pub fn from_env(
         provider: &str,
@@ -88,19 +69,11 @@ impl Broker {
         })
     }
 
-    /// What this broker sells, for the manifest.
     #[must_use]
     pub const fn offer(&self) -> &ComputeOffer {
         &self.offer
     }
 
-    /// Checks `job` against the offer and prices it, in atomic units.
-    ///
-    /// # Errors
-    ///
-    /// Why the job can't be sold: an image off the allowlist, a runtime
-    /// outside `1..=max_minutes`, or an extension of something that isn't
-    /// running here.
     pub async fn price(&self, job: &JobSpec) -> Result<u64, String> {
         if job.minutes == 0 || job.minutes > self.offer.max_minutes {
             return Err(format!("minutes must be between 1 and {}", self.offer.max_minutes));
@@ -131,13 +104,6 @@ impl Broker {
         Ok(self.offer.per_minute.saturating_mul(job.minutes))
     }
 
-    /// Starts (or extends) the paid-for container. Called only after the
-    /// payment is verified; settlement follows only if this succeeds.
-    ///
-    /// # Errors
-    ///
-    /// Docker failing to start the container, or the extended resource
-    /// being gone.
     pub async fn provision(&self, agent: &str, quote_id: &str, job: &JobSpec) -> Result<ComputeResource> {
         if let Some(id) = &job.extend {
             let mut resources = self.resources.lock().await;
@@ -200,8 +166,6 @@ impl Broker {
         Ok(resource)
     }
 
-    /// Everything this broker is running (or ran and is keeping until its
-    /// paid time ends), with live status and recent output.
     pub async fn list(&self) -> Vec<ComputeResource> {
         let snapshot: Vec<Tracked> = self.resources.lock().await.values().cloned().collect();
         let mut out = Vec::with_capacity(snapshot.len());
@@ -216,11 +180,6 @@ impl Broker {
         out
     }
 
-    /// Removes a container now and records why.
-    ///
-    /// # Errors
-    ///
-    /// The resource isn't one of this broker's.
     pub async fn stop(&self, id: &str, reason: &str) -> Result<()> {
         let Some(tracked) = self.resources.lock().await.remove(id) else {
             bail!("no resource {id} here");
@@ -243,8 +202,6 @@ impl Broker {
         Ok(())
     }
 
-    /// Re-adopts containers this provider started before a restart, from
-    /// their labels, so their deadlines still hold.
     pub async fn adopt(&self) {
         let filter = format!("label={LABEL_PROVIDER}={}", self.provider);
         let format = format!(
@@ -286,9 +243,6 @@ impl Broker {
         }
     }
 
-    /// Tears down containers whose paid time is over (checked every few
-    /// seconds) and those whose agent lost its authority (checked every
-    /// `revocation_every`): revoking an agent stops its infrastructure.
     pub fn spawn_reaper(self: Arc<Self>, guard: Option<Arc<MandateGuard<AnyResolver>>>, revocation_every: Duration) {
         tokio::spawn(async move {
             let mut last_revocation_check = tokio::time::Instant::now();
@@ -325,7 +279,6 @@ impl Broker {
                                 let _ = self.stop(&id, "revoked").await;
                             }
                         }
-                        // A backend hiccup (RPC down) must not tear down paid infrastructure.
                         _ => {}
                     }
                 }
@@ -399,8 +352,6 @@ mod tests {
         assert!(b.price(&job("alpine:3.20", 31)).await.is_err());
     }
 
-    /// Real Docker: start, list with logs, extend, expire. Run with
-    /// `cargo test -p gateway compute -- --ignored` (needs Docker running).
     #[tokio::test]
     #[ignore = "needs Docker"]
     async fn a_container_runs_until_its_paid_time_ends() {
@@ -415,13 +366,11 @@ mod tests {
         assert_eq!(found.status, "running");
         assert!(found.logs.contains("leash-broker-test"), "logs: {:?}", found.logs);
 
-        // Extending is only for its own agent.
         let ext = JobSpec { image: String::new(), command: String::new(), minutes: 2, extend: Some(started.id.clone()) };
         assert!(b.provision("someone.else", "q2", &ext).await.is_err());
         let extended = b.provision("sub.agent.root", "q2", &ext).await.expect("extend");
         assert_eq!(extended.paid_by, vec!["q1".to_owned(), "q2".to_owned()]);
 
-        // Force the deadline into the past and let the reaper take it.
         b.resources.lock().await.get_mut(&started.id).unwrap().expires = OffsetDateTime::now_utc();
         Arc::clone(&b).spawn_reaper(None, Duration::from_secs(3600));
         tokio::time::sleep(Duration::from_secs(5)).await;

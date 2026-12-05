@@ -5,7 +5,6 @@ import { useLeash } from '../lib/store'
 import type { Agent } from '../lib/types'
 import { config } from '../lib/config'
 
-/** Renews a revoked or lapsed live agent from the connected wallet. */
 export function useRestore() {
   const { live } = useLeash()
   const { push } = useToast()

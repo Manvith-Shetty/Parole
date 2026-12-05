@@ -1,28 +1,12 @@
-//! Where an agent's inputs came from, and the watcher that quarantines an
-//! agent once something untrusted reaches it.
-//!
-//! Text written by anyone outside the owner's tree (free-text log lines,
-//! web pages, posts, other agents' messages) is untrusted. Structured fields
-//! Leash's own probe produces (container state, exit code, health status,
-//! HTTP status) are trusted. When untrusted text goes into an agent's
-//! prompt, that agent is quarantined, and so is any agent that acts on what
-//! it produced. While quarantined, a name may only buy what its
-//! `quarantineAllows` record lists, up to `quarantineMaxPerCall`; every
-//! payment check enforces that, wherever it runs.
-
 use std::fmt;
 
 use common::utils::get_from_env_unsafe;
 use serde::Serialize;
 use serde_json::json;
 
-/// One piece of untrusted text that reached an agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Taint {
-    /// Kind and origin, e.g. `logs:api`.
     pub source: String,
-    /// Short fingerprint of the exact text, so a quarantine can be traced
-    /// back to what was read.
     pub fingerprint: String,
 }
 
@@ -41,12 +25,10 @@ impl fmt::Display for Taint {
     }
 }
 
-/// The record value for a set of taints, e.g. `logs:api#1f3a9c0e,logs:web#77b2…`.
 pub(crate) fn reason(taints: &[Taint]) -> String {
     taints.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
 }
 
-/// FNV-1a, 32 bits, as hex: a label for the text, not a security measure.
 pub(crate) fn fingerprint(text: &str) -> String {
     let mut hash: u32 = 0x811c_9dc5;
     for byte in text.as_bytes() {
@@ -56,30 +38,20 @@ pub(crate) fn fingerprint(text: &str) -> String {
     format!("{hash:08x}")
 }
 
-/// Writes quarantines where the payment checks will see them.
 pub(crate) enum Watcher {
-    /// Taint is tracked and shown, but nothing is quarantined (v1 behaviour).
     Off,
-    /// Each gateway's demo tree (`MANDATE_MODE=mock`): the quarantine is
-    /// posted to every provider the runner shops at.
     Mock { http: reqwest::Client },
-    /// The ENSv2 tree on Sepolia: one `setText` per change, signed by the
-    /// watcher key, which may edit only the `quarantined` record.
     Ens(mandate::EnsQuarantiner),
 }
 
-/// What a quarantine change did, for the incident log.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Written {
     pub name: String,
     pub reason: Option<String>,
-    /// `mock`, or the Sepolia transaction hash.
     pub proof: String,
 }
 
 impl Watcher {
-    /// `QUARANTINE_MODE`: `off` (default), `mock`, or `ens` (needs
-    /// `SEPOLIA_RPC_URL`, `MANDATE_REGISTRY_ADDRESS` and `WATCHER_KEY`).
     pub(crate) fn from_env() -> anyhow::Result<Self> {
         let mode: String = get_from_env_unsafe("QUARANTINE_MODE").unwrap_or_else(|_| "off".into());
         match mode.trim() {
@@ -110,7 +82,6 @@ impl Watcher {
         }
     }
 
-    /// Quarantines `name` (or clears it, with `reason` `None`).
     pub(crate) async fn set(&self, name: &str, reason: Option<&str>, providers: &[String]) -> anyhow::Result<Written> {
         let proof = match self {
             Self::Off => anyhow::bail!("quarantine is off"),

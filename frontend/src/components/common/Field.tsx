@@ -27,7 +27,6 @@ export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputE
   return <input className={cx(CONTROL, 'h-9.5', className)} {...rest} />
 }
 
-/** Digits and one decimal point, at most `decimals` places after it. */
 function sanitizeDecimal(raw: string, decimals: number): string {
   const cleaned = raw.replace(/[^0-9.]/g, '')
   const dot = cleaned.indexOf('.')
@@ -41,13 +40,6 @@ function parseDecimal(text: string): number | '' {
   return text === '' || text === '.' ? '' : Number(text)
 }
 
-/**
- * The text a person is typing, kept as text. A number-controlled input turns
- * `0.` into `0` on the next render and erases the point, so decimals can
- * never be entered; this shows what was typed for as long as it still means
- * the parent's value, and falls back to the parent's value when it changes
- * from outside (a reset, a clamp).
- */
 function useDecimalText(value: number | '', decimals: number) {
   const [text, setText] = useState(value === '' ? '' : String(value))
   const shown = parseDecimal(text) === value ? text : value === '' ? '' : String(value)
@@ -95,7 +87,6 @@ export function MoneyInput({
   max?: number
   id?: string
   invalid?: boolean
-  /** Places after the point; 6 matches USDC, the finest the tree can hold. */
   decimals?: number
 }) {
   const { shown, accept } = useDecimalText(value, decimals)

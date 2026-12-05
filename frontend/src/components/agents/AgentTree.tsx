@@ -28,9 +28,6 @@ export function AgentTree({
   const canvasW = layout.width + PAD_X * 2
   const canvasH = layout.height + PAD_Y * 2 + 8
 
-  // A wide hierarchy is scaled to fit rather than scrolled: the shape of the
-  // tree is the point. Below a readable floor (phones) it scrolls instead,
-  // opening centred on the root.
   useEffect(() => {
     const element = frame.current
     if (!element) return
@@ -81,9 +78,6 @@ export function AgentTree({
                 hovered === edge.childId ||
                 selectedId === edge.parentId ||
                 selectedId === edge.childId
-              // Stroke weight carries the delegated amount: thick lines are
-              // large grants, so the shrinking of authority down the tree is
-              // visible before any number is read.
               const weight = 1.2 + 6.5 * Math.sqrt(edge.amount / layout.maxEdgeAmount)
               return (
                 <path

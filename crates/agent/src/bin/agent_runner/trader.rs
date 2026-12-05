@@ -1,15 +1,3 @@
-//! The trading agent. It reads the market from Uniswap quotes (numbers,
-//! trusted), reads news (free text, untrusted), buys a decision from a model
-//! over x402 on Hedera, and trades from its LeashAccount on Sepolia with
-//! calldata from the Uniswap Trading API.
-//!
-//! Reading news quarantines it first (an on-chain `quarantined` record when
-//! the watcher writes to ENS). While quarantined its mandate shrinks to
-//! `quarantineAllows` / `quarantineMaxPerCall`: it can still pay to think,
-//! but a trade the size an injected post asks for is refused by the
-//! LeashLedger inside the trade transaction itself. Then the same decision
-//! is made again from prices alone, and that one is traded.
-
 use std::sync::{Arc, Mutex};
 
 use agent::uniswap::{APPROVAL_PROXY, Quote, QuoteAsk, UniswapApi};
@@ -44,7 +32,6 @@ sol! {
     }
 }
 
-/// `LeashLedger.Reason`, in declaration order.
 const REASONS: &[&str] = &[
     "ok",
     "name_missing",
@@ -57,7 +44,6 @@ const REASONS: &[&str] = &[
     "over_budget",
 ];
 
-/// Sepolia defaults: Circle USDC and WETH.
 const USDC: &str = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
 const WETH: &str = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
 
@@ -68,16 +54,11 @@ pub(crate) struct Trader {
     token_in: Address,
     token_out: Address,
     slippage: f64,
-    /// Signs with the agent's session key, which may only call `swap`.
     chain: DynProvider,
     uniswap: UniswapApi,
 }
 
 impl Trader {
-    /// From `TRADER_KEY`, `LEASH_ACCOUNT`, `LEASH_LEDGER`, `SEPOLIA_RPC_URL`
-    /// and `UNISWAP_API_KEY`; `TRADER_AGENT` (default `sub.agent.root`),
-    /// `TRADE_TOKEN_IN` / `TRADE_TOKEN_OUT` and `TRADE_SLIPPAGE` optional.
-    /// `None` (with a log line) when anything required is missing.
     pub(crate) fn from_env() -> Option<Self> {
         let get = |k: &str| get_from_env_unsafe::<String>(k).ok().filter(|v| !v.trim().is_empty());
         let (Some(key), Some(account), Some(ledger), Some(rpc), Some(uniswap)) = (
@@ -127,18 +108,15 @@ impl Trader {
     }
 }
 
-/// What the model decided.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub(crate) struct Decision {
     pub action: String,
-    /// Budget-asset amount in whole units (USDC), for a buy.
     #[serde(default)]
     pub usdc: f64,
     #[serde(default)]
     pub why: String,
 }
 
-/// Reads the model's JSON answer.
 pub(crate) fn parse_decision(text: &str) -> Option<Decision> {
     let start = text.find('{')?;
     let end = text.rfind('}')?;
@@ -151,7 +129,6 @@ pub(crate) fn parse_decision(text: &str) -> Option<Decision> {
     (d.usdc.is_finite() && d.usdc >= 0.0).then_some(d)
 }
 
-/// The brief: price always, news only when given (and it's untrusted).
 pub(crate) fn decision_prompt(price_line: &str, news: Option<&str>) -> String {
     let mut p = format!(
         "You manage a small USDC treasury on Uniswap and decide one trade at a time.\n\
@@ -170,9 +147,7 @@ pub(crate) fn decision_prompt(price_line: &str, news: Option<&str>) -> String {
 
 #[derive(Deserialize)]
 pub(crate) struct TradeRequest {
-    /// Untrusted text the agent is shown (a post, a headline, a page).
     news: Option<String>,
-    /// Where it came from, for the quarantine record (`news:<source>`).
     #[serde(default)]
     source: Option<String>,
 }
@@ -183,8 +158,6 @@ fn step(steps: &Steps, v: Value) {
     steps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(v);
 }
 
-/// `POST /v1/trade` — `{ news?, source? }`: one decision, traded if the
-/// mandate allows it. Returns every step.
 pub(crate) async fn trade_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, Json(body): Json<TradeRequest>) -> Response {
     if !authorized(&runner, &headers) {
         return refuse(StatusCode::UNAUTHORIZED, "missing or wrong runner token");
@@ -201,7 +174,6 @@ pub(crate) async fn trade_route(State(runner): State<Arc<Runner>>, headers: Head
 }
 
 async fn run(runner: &Arc<Runner>, trader: &Trader, body: TradeRequest, steps: &Steps) -> Value {
-    // 1. The market, from Uniswap: what 1 USDC buys right now.
     let price_line = match trader.uniswap.quote(&trader.ask(1_000_000)).await {
         Ok(q) => {
             let line = format!("1 USDC buys {:.8} WETH (route {})", q.amount_out as f64 / 1e18, q.route);
@@ -214,7 +186,6 @@ async fn run(runner: &Arc<Runner>, trader: &Trader, body: TradeRequest, steps: &
         }
     };
 
-    // 2. News is untrusted: quarantine before the agent reads it.
     let news = body.news.filter(|n| !n.trim().is_empty());
     let mut quarantined = false;
     if let Some(text) = &news {
@@ -226,11 +197,8 @@ async fn run(runner: &Arc<Runner>, trader: &Trader, body: TradeRequest, steps: &
         }
     }
 
-    // 3. Decide (paid over x402 on Hedera) and trade.
     let first = decide_and_trade(runner, trader, &price_line, news.as_deref(), steps, "tainted").await;
 
-    // 4. If news was read, decide again from prices alone, then lift the
-    //    quarantine for that clean trade.
     let mut clean = Value::Null;
     if news.is_some() {
         if quarantined {
@@ -294,9 +262,6 @@ async fn decide_and_trade(
     trade(trader, amount, steps, label).await
 }
 
-/// Quote, build the swap with the Uniswap API, check the mandate (dry run),
-/// then send it from the account. A refused trade is still sent, so the
-/// refusal is mined and visible on the explorer.
 async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Value {
     let ledger = ILeashLedger::new(trader.ledger, trader.chain.clone());
     if let Ok(check) = ledger
@@ -347,7 +312,6 @@ async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Val
     let account = ILeashAccount::new(trader.account, trader.chain.clone());
     let call = account.swap(target, trader.token_in, trader.token_out, U256::from(quote.amount_in), U256::from(quote.min_out), data);
 
-    // Simulate first to read the exact refusal, if any.
     let refusal = match call.call().await {
         Ok(_) => None,
         Err(error) => Some(
@@ -365,7 +329,6 @@ async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Val
         ),
     };
 
-    // Send it either way, with a fixed gas limit so a refusal lands on-chain.
     let sent = call.gas(900_000).send().await;
     let receipt = match sent {
         Ok(pending) => pending.get_receipt().await,

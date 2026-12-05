@@ -1,20 +1,3 @@
-//! Live Sepolia verification for the mandate tree — ignored by default.
-//!
-//! Healthy tree:
-//! ```sh
-//! LEASH_RPC_URL=https://sepolia.example.com \
-//! LEASH_TOP_REGISTRY=0xL1... \
-//! LEASH_LEAF=sub.agent.root \
-//! cargo test -p mandate --test live_sepolia -- --ignored --nocapture
-//! ```
-//! Revoked-root proof (run while the root is unregistered/expired):
-//! ```sh
-//! LEASH_EXPECT_DARK=1 ... (same)
-//! ```
-//! Asserts the guard walks the real on-chain hierarchy (root -> agent ->
-//! sub) and, when dark, names exactly the dead ancestor (`root`, Expired)
-//! instead of blaming the leaf.
-
 use mandate::{MandateGuard, MandateResolver, http};
 use url::Url;
 
@@ -31,8 +14,6 @@ async fn guard_matches_the_live_tree_state() {
     let expect_dark = std::env::var("LEASH_EXPECT_DARK").is_ok();
 
     let resolver = http(rpc, registry);
-    // Sanity: the leaf resolves at all before the guard walks the chain.
-    // (In dark state this is expected to fail — skip it there.)
     if !expect_dark {
         let node = resolver
             .resolve(&leaf)

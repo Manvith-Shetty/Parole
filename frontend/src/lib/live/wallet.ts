@@ -1,12 +1,3 @@
-/**
- * Writes to the mandate tree from the user's own wallet (EIP-1193, e.g.
- * MetaMask) on the tree's chain. The dashboard never holds a key.
- *
- * Every write is simulated first, so a missing role or a registrar rule
- * (child budget above the parent's, expiry past the parent's) comes back as
- * a readable reason before the wallet ever asks for a signature.
- */
-
 import {
   BaseError,
   ContractFunctionRevertedError,
@@ -54,7 +45,6 @@ async function ensureChain(wallet: ReturnType<typeof walletClient>) {
   }
 }
 
-/** Asks the wallet for an account and moves it to the tree's chain. */
 export async function connect(): Promise<Address> {
   const wallet = walletClient()
   const [account] = await wallet.requestAddresses()
@@ -62,7 +52,6 @@ export async function connect(): Promise<Address> {
   return getAddress(account)
 }
 
-/** The already-authorized account, without prompting. */
 export async function currentAccount(): Promise<Address | undefined> {
   if (!window.ethereum) return undefined
   const [account] = await walletClient().getAddresses()
@@ -82,7 +71,6 @@ const REASONS: Record<string, (args: readonly unknown[]) => string> = {
   InvalidOwner: () => 'Owner address is invalid.',
 }
 
-/** Turns a viem error into one sentence a person can act on. */
 export function explain(error: unknown, who?: string): string {
   if (error instanceof BaseError) {
     if (error.walk((e) => e instanceof UserRejectedRequestError)) return 'You rejected the request in your wallet.'
@@ -118,11 +106,6 @@ interface NodeRef {
   registry: string
 }
 
-/**
- * Revokes a node: one `unregister` on the registry holding its label. No loop
- * over children — every descendant is blocked because the guard walks up
- * through this node and finds it gone.
- */
 export function revoke(node: NodeRef): Promise<Hash> {
   return send({
     address: getAddress(node.registry.toLowerCase()),
@@ -132,7 +115,6 @@ export function revoke(node: NodeRef): Promise<Hash> {
   })
 }
 
-/** Restores a revoked or lapsed node by renewing it to `expiry` (seconds). */
 export function renew(node: NodeRef, expiry: bigint): Promise<Hash> {
   return send({
     address: getAddress(node.registry.toLowerCase()),
@@ -149,18 +131,11 @@ export interface ChildSpec {
   maxPerCall: bigint
   ratePerMinute: bigint
   allowedServices: string[]
-  /** Unix seconds; must not be later than the parent's expiry. */
   expiry: bigint
 }
 
 export type CreateStep = 'mint' | 'records'
 
-/**
- * Mints a child through the MandateRegistrar (which enforces budget ≤ parent
- * and expiry ≤ parent on-chain), then writes its five policy records in one
- * resolver multicall (budget, limits, services, asset). Two signatures, both
- * simulated before the first one.
- */
 export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) => void): Promise<Hash[]> {
   const owner = (await currentAccount()) ?? (await connect())
   const resolver = getAddress(spec.parent.resolver.toLowerCase())
@@ -178,15 +153,11 @@ export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) =>
         setText('maxPerCall', spec.maxPerCall.toString()),
         setText('ratePerMinute', spec.ratePerMinute.toString()),
         setText('allowedServices', spec.allowedServices.join(',')),
-        // The one asset the tree's budgets are denominated in.
         setText('allowedAssets', config.assetTokenId),
       ],
     ],
   } as const
 
-  // Minting is open to anyone, but writing records needs a role on the
-  // parent's resolver. Check that first, so a wallet without it fails before
-  // it mints a name with no budget.
   await client.simulateContract({ ...writeRecords, account: owner } as never)
 
   onStep('mint')
@@ -211,7 +182,6 @@ export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) =>
   return [minted, records]
 }
 
-/** ENS labels this tree accepts: lowercase letters, digits and hyphens. */
 export function toLabel(name: string): string {
   return name
     .trim()

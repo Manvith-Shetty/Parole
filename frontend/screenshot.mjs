@@ -1,12 +1,3 @@
-// Usage:
-//   node screenshot.mjs <url> [label] [--full] [--width=1440] [--height=900]
-//                        [--click="css or text=Label"]... [--type="#sel=value"]...
-//                        [--key=Meta+k]... [--pause=ms]... [--wait=ms]
-//   --wait settles once after load; --pause waits in place between actions.
-//
-// Saves to "./temporary screenshots/screenshot-N[-label].png", auto-incremented
-// and never overwritten. Interaction flags run in the order given, so modal and
-// drawer states can be captured without touching the app.
 import { mkdir, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import puppeteer from 'puppeteer'

@@ -63,7 +63,6 @@ export function Services() {
   )
 }
 
-/** In VITE_SERVICES order; categories it doesn't name go last. */
 function rank(category: string): number {
   const i = config.services.findIndex((s) => s.toLowerCase() === category.toLowerCase())
   return i === -1 ? config.services.length : i
@@ -196,7 +195,6 @@ function ServiceCard({ service }: { service: Service }) {
   )
 }
 
-/** Demo mode's simulated catalogue. */
 function DemoServices() {
   const { services, events } = useLeash()
   const { push } = useToast()

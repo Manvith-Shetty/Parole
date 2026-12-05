@@ -1,15 +1,3 @@
-//! An x402-gated, per-token metered inference service settling on Hedera.
-//!
-//! Request flow:
-//!
-//! ```text
-//! POST /v1/quote            free      meter the prompt -> price -> quote id
-//! GET  /v1/refusals         free      payments the mandate guard blocked
-//! POST /v1/infer?quote=id   402       PAYMENT-REQUIRED (exact, hedera:*)
-//!                           pay       payer-signed TransferTransaction
-//!                           200       verify -> run model -> settle -> receipt
-//! ```
-
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -41,9 +29,6 @@ async fn main() -> Result<()> {
 
     let mut cfg = Config::from_env().map_err(|e| anyhow::anyhow!(e))?;
 
-    // The model: the first of the configured preferences that the upstream's
-    // live catalog lists and that answers — re-picked whenever it stops
-    // being served, so a model dropped upstream doesn't take this down.
     let models = cfg
         .upstream
         .as_ref()
@@ -58,11 +43,6 @@ async fn main() -> Result<()> {
     let quotes = Arc::new(QuoteStore::new(cfg.quote_ttl_secs));
     let receipts = Arc::new(ReceiptLog::default());
 
-    // The mandate guard: gates every `/v1/infer` call on the resolved ENS
-    // ancestor chain before x402 ever prices it. `mock` (default) needs no
-    // deployed registry — seed and revoke it live via `/v1/mandate/*`. `ens`
-    // reads the real PermissionedRegistry on Sepolia. `off` disables the
-    // guard entirely.
     let mandate_mode = MandateMode::from_env();
     let (mandate, mandate_mock) = match mandate_mode {
         MandateMode::Off => (None, None),
@@ -94,10 +74,6 @@ async fn main() -> Result<()> {
         }
     };
 
-    // Register on the topic, so agents can discover this provider by
-    // replaying it. Once per start; the manifest stays the live source.
-    // Compute: rent containers when COMPUTE_BACKEND=docker. Default price:
-    // 1/5000 of a unit per minute ($0.0002 in USDC).
     let broker = Broker::from_env(
         &cfg.provider,
         10_u64.pow(u32::from(cfg.asset.decimals)) / 5_000,
@@ -109,8 +85,6 @@ async fn main() -> Result<()> {
         tracing::info!(offer = ?broker.offer(), "selling compute (Docker)");
     }
 
-    // Ops: repairs on a Compose stack when OPS_COMPOSE_FILE is set. Default
-    // price: 1/2000 of a unit per action ($0.0005 in USDC).
     let ops = Ops::from_env(10_u64.pow(u32::from(cfg.asset.decimals)) / 2_000)
         .await?
         .map(Arc::new);
@@ -136,8 +110,6 @@ async fn main() -> Result<()> {
         &cfg.tree_asset.id,
     ));
 
-    // Resource server: remote facilitator + the Hedera exact scheme, with the
-    // receipt hook observing every settlement.
     let facilitator = FacilitatorClient::try_from(cfg.facilitator_url.as_str())
         .context("FACILITATOR_URL is not a usable facilitator base URL")?;
     let resource_server = ResourceServer::new(Arc::new(facilitator))
@@ -153,9 +125,6 @@ async fn main() -> Result<()> {
     let x402 = X402Middleware::from_resource_server(resource_server)
         .with_base_url(cfg.base_url.clone());
 
-    // Per-request pricing: the 402 charges whatever the quote in the URL was
-    // metered at. An unknown or spent quote yields no price tag; the handler
-    // then rejects the request outright (see `QuoteStore::redeem`).
     let price_cfg = Arc::clone(&cfg);
     let price_quotes = Arc::clone(&quotes);
     let paid_layer = x402
@@ -195,9 +164,6 @@ async fn main() -> Result<()> {
         broker.spawn_reaper(state.mandate.clone(), std::time::Duration::from_secs(20));
     }
 
-    // `.layer()` calls stack outermost-last, so the mandate guard — applied
-    // last — runs before the x402 paid layer, matching the model: mandate
-    // check first, payment second, handler third.
     let mut app = Router::new()
         .route("/.well-known/x402", get(routes::manifest))
         .route("/v1/quote", post(routes::quote))
@@ -253,7 +219,6 @@ async fn main() -> Result<()> {
         .context("server error")
 }
 
-/// Extracts `quote=<id>` from a raw query string.
 fn quote_id_from_query(query: &str) -> Option<String> {
     query.split('&').find_map(|pair| {
         pair.strip_prefix("quote=")

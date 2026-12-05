@@ -1,15 +1,3 @@
-//! Scheduled Transactions allowance drip: on a timer, schedules a
-//! `TransferTransaction` crediting an agent's Hedera account with its next
-//! slice of spendable balance.
-//!
-//! Hedera's `ScheduleCreateTransaction` is single-shot, not cron-native, so
-//! "recurring" here means this loop creates a fresh schedule every tick —
-//! each one independently visible on HashScan as a scheduled transfer.
-//!
-//! ```bash
-//! cargo run -p gateway --bin allowance-drip
-//! ```
-
 use std::str::FromStr;
 use std::time::Duration;
 

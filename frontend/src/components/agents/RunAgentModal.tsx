@@ -19,7 +19,6 @@ import { Label, MoneyInput, Select, Textarea } from '../common/Field'
 import { Modal, ModalFoot, ModalHead } from '../common/Modal'
 import { PolicyChecklist } from '../policy/PolicyChecklist'
 
-/** A first task per service (VITE_DEFAULT_TASK_*), replaced once the owner types their own. */
 const defaultTask = (service: string) => config.defaultTasks[service] ?? config.defaultTasks.inference
 
 type Of<K extends RunStep['step']> = Extract<RunStep, { step: K }>
@@ -72,8 +71,6 @@ function reduce(run: Run, step: RunStep): Run {
     case 'service_failed':
       return { ...run, serviceFailed: step }
     case 'selected':
-      // A later selection is the next approved quote, tried after a provider
-      // failed (unpaid): the new attempt replaces the failed one.
       return { ...run, selected: step, serviceFailed: undefined, challenge: undefined, paying: undefined }
     case 'audit_pending':
       return { ...run, auditPending: step }
@@ -84,7 +81,6 @@ function reduce(run: Run, step: RunStep): Run {
   }
 }
 
-/** Where the run is, in the words the owner reads: one lifecycle state. */
 function lifecycle(run: Run, running: boolean): { label: string; tone: 'active' | 'ok' | 'bad' } {
   if (run.error) return { label: 'Failed', tone: 'bad' }
   if (run.noProvider) return { label: run.noProvider.unavailable ? 'Provider unavailable' : 'No provider', tone: 'bad' }
@@ -113,7 +109,6 @@ function lifecycle(run: Run, running: boolean): { label: string; tone: 'active' 
   return { label: 'Discovering', tone: 'active' }
 }
 
-/** Hedera tx ids come as `0.0.x@s.n` or `0.0.x-s-n`; compare them as one. */
 function sameTx(a?: string, b?: string): boolean {
   if (!a || !b) return false
   const norm = (id: string) => id.replace('@', '-').replace(/\.(\d+)$/, '-$1')
@@ -129,7 +124,6 @@ export function RunAgentModal({
   open: boolean
   onClose: () => void
   agentId?: string
-  /** Pre-filled service and job, e.g. adding time to a running container. */
   preset?: RunPreset
 }) {
   const { agents, events, services, live } = useLeash()
@@ -145,12 +139,10 @@ export function RunAgentModal({
   }, [services])
 
   const [picked, setPicked] = useState(agentId ?? '')
-  // Agents may arrive after the first render; fall back until one is picked.
   const agent = choices.some((a) => a.id === picked) ? picked : fallback
   const [service, setServiceRaw] = useState(preset?.service ?? 'inference')
   const [prompt, setPrompt] = useState(preset?.prompt ?? defaultTask(preset?.service ?? 'inference'))
   const extending = preset?.job?.extend
-  // Switching service swaps the example task, but never what the owner typed.
   const setService = (next: string) => {
     if (prompt === defaultTask(service)) setPrompt(defaultTask(next))
     setServiceRaw(next)
@@ -200,7 +192,6 @@ export function RunAgentModal({
         (step) => {
           acc = reduce(acc, step)
           setRun(acc)
-          // Refresh the dashboard as soon as money moved, not after the audit wait.
           if (step.step === 'result') void live.refresh(true)
         },
         controller.signal,
@@ -621,7 +612,6 @@ export function RunAgentModal({
   )
 }
 
-/** What a compute payment bought: the running container and its deadline. */
 function ResourceCard({ resource, onOpen }: { resource: ComputeResource; onOpen: () => void }) {
   const expires = new Date(resource.expires_at)
   return (

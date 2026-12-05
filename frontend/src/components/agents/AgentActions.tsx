@@ -3,10 +3,6 @@ import { useLeash } from '../../lib/store'
 import type { Agent, AgentStatus } from '../../lib/types'
 import { Button } from '../common/Button'
 
-/**
- * Revoke for a live or demo agent; Restore (renew on-chain) for a live agent
- * whose own authority is gone.
- */
 export function RevokeOrRestore({
   agent,
   status,

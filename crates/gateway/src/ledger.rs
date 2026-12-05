@@ -1,20 +1,3 @@
-//! Spending so far, per mandate node — what turns `budget` from a ceiling on
-//! one payment into authority that gets used up.
-//!
-//! The source of truth is the HCS topic. Every provider publishes its
-//! receipts there, so replaying the topic from a mirror node sums spending
-//! across all of them, including providers this process never talked to, and
-//! survives restarts. A receipt this gateway settles counts immediately,
-//! before the topic catches up; its transaction id keeps it from counting
-//! twice when the topic delivers it.
-//!
-//! Each receipt carries the mandate path that authorized it, root first, so
-//! its amount is added to every node on that path: a node's spend is the
-//! roll-up of its whole subtree.
-//!
-//! Known gap: two payments authorized at the same instant can both fit and
-//! both settle. Each is capped by `maxPerCall`, and the next check sees both.
-
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -24,28 +7,21 @@ use meter::Receipt;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-/// Shortest gap between two mirror-node syncs.
 const MIN_SYNC_GAP: Duration = Duration::from_millis(1_500);
-/// Pages read per sync, 100 messages each.
 const MAX_PAGES: usize = 20;
 
 #[derive(Default)]
 struct State {
-    /// Last topic sequence number applied.
     last_sequence: u64,
-    /// Settlement transactions already counted.
     seen: HashSet<String>,
     spent: Spent,
     synced_at: Option<Instant>,
-    /// Why the last sync failed, if it did.
     error: Option<String>,
 }
 
-/// Roll-up spending per mandate node, in atomic units of the tree's asset.
 pub struct SpendLedger {
     mirror_url: String,
     topic_id: Option<String>,
-    /// Only receipts in this asset count against budgets.
     asset_id: String,
     http: reqwest::Client,
     state: Mutex<State>,
@@ -69,7 +45,6 @@ struct Links {
 }
 
 impl SpendLedger {
-    /// A ledger replaying `topic_id` (when there is one) through `mirror_url`.
     #[must_use]
     pub fn new(mirror_url: &str, topic_id: Option<String>, asset_id: &str) -> Self {
         Self {
@@ -84,8 +59,6 @@ impl SpendLedger {
         }
     }
 
-    /// Current spending per node, after catching up with the topic. If the
-    /// mirror node doesn't answer, the last known totals are used.
     pub async fn spent(&self) -> Spent {
         let mut state = self.state.lock().await;
         let due = state.synced_at.is_none_or(|at| at.elapsed() >= MIN_SYNC_GAP);
@@ -102,19 +75,16 @@ impl SpendLedger {
         state.spent.clone()
     }
 
-    /// Why the ledger is stale, if the last sync failed.
     pub async fn error(&self) -> Option<String> {
         self.state.lock().await.error.clone()
     }
 
-    /// Counts a receipt this gateway just settled.
     pub async fn record(&self, receipt: &Receipt) {
         let mut state = self.state.lock().await;
         apply(&mut state, receipt, &self.asset_id);
     }
 
     async fn sync(&self, topic: &str, state: &mut State) -> anyhow::Result<()> {
-        // `gte:` because the mirror node rejects `gt:0`; sequence numbers start at 1.
         let mut url = format!(
             "{}/api/v1/topics/{topic}/messages?sequencenumber=gte:{}&limit=100&order=asc",
             self.mirror_url,
@@ -127,8 +97,6 @@ impl SpendLedger {
                 let Ok(bytes) = BASE64_STANDARD.decode(&message.message) else {
                     continue;
                 };
-                // Refusals and announcements share the topic; only
-                // settlement receipts parse as one with a transaction.
                 if let Ok(receipt) = serde_json::from_slice::<Receipt>(&bytes)
                     && receipt.kind.contains("settlement")
                 {
@@ -156,7 +124,6 @@ fn apply(state: &mut State, receipt: &Receipt, asset_id: &str) {
     }
 }
 
-/// Hedera transaction ids come as `0.0.x@s.n` or `0.0.x-s-n`.
 fn normalize(id: &str) -> String {
     id.replacen('@', "-", 1).replace('.', "-")
 }
@@ -200,7 +167,6 @@ mod tests {
     async fn a_receipt_counts_once_against_every_node_on_its_path() {
         let ledger = SpendLedger::new("http://unused", None, "0.0.429274");
         ledger.record(&receipt("0.0.9@1.2", 300, "0.0.429274")).await;
-        // The same settlement arriving again (from the topic) isn't recounted.
         ledger.record(&receipt("0.0.9-1-2", 300, "0.0.429274")).await;
         let spent = ledger.spent().await;
         assert_eq!(spent.get("root"), Some(&300));

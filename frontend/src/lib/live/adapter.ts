@@ -1,14 +1,3 @@
-/**
- * Turns the three live sources — the ENS tree on Sepolia, the HCS topic, and
- * (optionally) the gateway — into the same Agent / ActivityEvent / Policy /
- * Service model the demo data uses, so every screen works unchanged.
- *
- * Units: on-chain budgets and receipt amounts are raw integers. The tree's
- * asset (USDC, 6 decimals, by config) is what turns them into dollars.
- * Receipts settled in any other asset are listed but never counted toward
- * spend, because adding HBAR to USDC would be meaningless.
- */
-
 import { config, etherscanUrl, hashscanUrl } from '../config'
 import type { Receipt, Refusal, ServiceManifest } from '../gateway/types'
 import type {
@@ -34,7 +23,6 @@ export interface LiveSnapshot {
   gatewayRefusals: Refusal[]
   manifest?: ServiceManifest
   payer?: PayerAccount
-  /** Providers the agent runner shops across, when it's running. */
   providers?: ProviderEntry[]
   errors: Partial<Record<SourceKey, string>>
   fetchedAt: number
@@ -46,7 +34,6 @@ export interface LiveModel {
   policies: Policy[]
   services: Service[]
   nodes: Record<string, EnsNode>
-  /** Plain-language problems the user should know about. */
   warnings: string[]
 }
 
@@ -80,7 +67,6 @@ function hederaNetwork(network: string): Network {
   return network.includes('mainnet') ? 'hedera-mainnet' : 'hedera-testnet'
 }
 
-/** Receipts from HCS and the gateway describe the same payments; merge them. */
 function mergeReceipts(snapshot: LiveSnapshot) {
   const out = new Map<string, { receipt: Receipt; source: 'hcs' | 'gateway'; at: string; sequence?: number }>()
   for (const entry of snapshot.topic) {
@@ -142,7 +128,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     )
   }
 
-  // --- Payments and refusals ------------------------------------------------
   const events: ActivityEvent[] = []
   const ownSpend = new Map<string, number>()
 
@@ -201,7 +186,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     })
   }
 
-  // --- Compute teardowns --------------------------------------------------------
   const TEARDOWN_REASON: Record<string, string> = {
     expired: 'its prepaid time ran out',
     revoked: "its agent's authority was revoked",
@@ -224,7 +208,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     })
   }
 
-  // --- Tree history -----------------------------------------------------------
   for (const e of snapshot.ens?.events ?? []) {
     const node = nodeByName[e.name]
     const base = {
@@ -236,7 +219,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       source: 'ens' as const,
     }
     if (e.kind === 'registered') {
-      // The root is registered straight on the top registry by its owner.
       events.push({
         ...base,
         id: `ens_${e.txHash}_${e.logIndex}`,
@@ -285,11 +267,9 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
 
   events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
 
-  // --- Agents -----------------------------------------------------------------
   const statusOf = (node: EnsNode): AgentStatus => {
     if (node.status === 'revoked') return 'revoked'
     if (node.status === 'expired') return 'expired'
-    // A dead ancestor blocks this node even though its own entry is intact.
     for (let p = node.parent; p; p = nodeByName[p]?.parent) {
       const ancestor = nodeByName[p]
       if (ancestor && ancestor.status !== 'active') return 'suspended'
@@ -345,7 +325,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     }
   })
 
-  // --- Policies: each agent's text records are its policy ---------------------
   const policies: Policy[] = agents.map((agent) => ({
     id: `ens:${agent.id}`,
     name: agent.name,
@@ -367,10 +346,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     },
   }))
 
-  // --- Services: the marketplace agents buy from --------------------------------
-  // Providers come from three places, most live first: the gateway behind
-  // /api, whatever the agent runner discovered, and announcements on the HCS
-  // topic (which is how providers register). One card per provider name.
   type Listing = {
     provider: string
     model: string
@@ -422,8 +397,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       listings.set(entry.manifest.provider, fromManifest(entry.manifest, true, entry.source ?? 'configured'))
     }
   }
-  // An address belongs to whoever announced on it last (the topic is read
-  // newest first), so a provider replaced on the same port drops out.
   const claimed = new Set([...listings.values()].map((l) => l.base_url.replace(/\/$/, '')))
   for (const entry of snapshot.topic) {
     if (entry.kind !== 'announce') continue
@@ -449,7 +422,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     })
   }
 
-  // An agent may buy a category when it and every live ancestor allow it.
   const permits = (name: string, category: string): boolean => {
     for (let node: EnsNode | undefined = nodeByName[name]; node; node = node.parent ? nodeByName[node.parent] : undefined) {
       if (node.status !== 'active' || !(node.records?.allowedServices ?? []).includes(category)) return false
@@ -512,7 +484,6 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
   return { agents, events, policies, services, nodes: nodeByName, warnings }
 }
 
-/** Converts whole units of the tree's asset to the integer a record holds. */
 export function toAtomic(amount: number): bigint {
   return BigInt(Math.round(amount * 10 ** TREE_ASSET.decimals))
 }

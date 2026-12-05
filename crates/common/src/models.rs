@@ -1,26 +1,11 @@
-//! Picks a chat model an OpenAI-compatible server will actually serve,
-//! instead of trusting a name written into a config file.
-//!
-//! Hosted catalogs change: a model this project used dropped out of Hugging
-//! Face's router for a while (its providers went offline) and came back. So a model setting is an ordered preference list
-//! (`a,b,c`), optionally ending in `auto`. The picker reads the server's live
-//! catalog (`GET /models` — Hugging Face's router, LM Studio, Ollama and vLLM
-//! all serve one), keeps the preferences that are listed and live, and
-//! confirms each with a one-token call, because a model can be listed yet not
-//! enabled for this account. With `auto`, any other live text model may
-//! stand in, cheapest first. If the chosen model stops answering later, the
-//! caller asks for the next one with [`ModelPicker::resolve`].
-
 use std::sync::RwLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-/// How many catalog models `auto` will try before giving up.
 const AUTO_TRIES: usize = 6;
 
-/// The model an upstream serves right now, and how to find another.
 #[derive(Debug)]
 pub struct ModelPicker {
     base_url: String,
@@ -39,7 +24,6 @@ struct Catalog {
 #[derive(Deserialize)]
 struct CatalogModel {
     id: String,
-    /// Hugging Face lists who serves each model; other servers don't.
     #[serde(default)]
     providers: Option<Vec<CatalogProvider>>,
     #[serde(default)]
@@ -82,7 +66,6 @@ impl CatalogModel {
             .is_none_or(|a| has_text(&a.input_modalities) && has_text(&a.output_modalities))
     }
 
-    /// Cheapest live output price, for ordering `auto` candidates.
     fn cheapest(&self) -> f64 {
         self.providers
             .iter()
@@ -94,7 +77,6 @@ impl CatalogModel {
 }
 
 impl ModelPicker {
-    /// `spec` is `a,b,c`, optionally with `auto` (alone or last). Empty means `auto`.
     #[must_use]
     pub fn new(base_url: &str, api_key: Option<String>, spec: &str) -> Self {
         let entries: Vec<String> = spec.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
@@ -110,29 +92,21 @@ impl ModelPicker {
         }
     }
 
-    /// The model to use now (the first preference until [`resolve`](Self::resolve) runs).
     #[must_use]
     pub fn current(&self) -> String {
         self.current.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
-    /// Base URL requests go to, including `/v1`.
     #[must_use]
     pub fn base_url(&self) -> &str {
         &self.base_url
     }
 
-    /// Bearer token, if the server wants one.
     #[must_use]
     pub fn api_key(&self) -> Option<&str> {
         self.api_key.as_deref()
     }
 
-    /// Finds a model that answers, skipping `exclude`, and makes it current.
-    ///
-    /// # Errors
-    ///
-    /// No candidate answered (or there were none).
     pub async fn resolve(&self, exclude: &[String]) -> Result<String> {
         let mut candidates: Vec<String> = match self.catalog().await {
             Ok(catalog) => {
@@ -187,7 +161,6 @@ impl ModelPicker {
         Ok(catalog.data)
     }
 
-    /// One token, to prove the model is served to this account.
     async fn probe(&self, model: &str) -> Result<()> {
         let mut request = self
             .http
@@ -211,8 +184,6 @@ impl ModelPicker {
     }
 }
 
-/// Whether an upstream error means "this model isn't served here (any
-/// more)" — worth switching models for — rather than a bad request.
 #[must_use]
 pub fn model_unavailable(status: u16, body: &str) -> bool {
     let body = body.to_lowercase();
@@ -260,8 +231,6 @@ mod tests {
         assert!(local.live() && local.text_to_text(), "servers without provider data count as live");
     }
 
-    /// Real router: a dropped model at the head of the list is skipped.
-    /// `HF_TOKEN=hf_... cargo test -p common models -- --ignored`
     #[test]
     #[ignore = "needs HF_TOKEN and the network"]
     fn a_dropped_preference_is_skipped_for_the_next_live_one() {
@@ -275,7 +244,6 @@ mod tests {
         let picked = runtime.block_on(picker.resolve(&[])).expect("a model answers");
         assert_ne!(picked, "leash-tests/no-such-model");
         assert_eq!(picker.current(), picked);
-        // Told the current one is gone, it moves on.
         let next = runtime.block_on(picker.resolve(std::slice::from_ref(&picked))).expect("another answers");
         assert_ne!(next, picked);
     }

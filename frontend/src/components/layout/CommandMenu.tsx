@@ -22,7 +22,6 @@ export function CommandMenu({
   open: boolean
   onClose: () => void
   onCreateAgent: () => void
-  /** Only in live mode, where there's a real agent runner to call. */
   onRunAgent?: () => void
 }) {
   const navigate = useNavigate()

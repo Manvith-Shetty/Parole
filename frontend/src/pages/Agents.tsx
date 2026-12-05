@@ -28,7 +28,6 @@ export function Agents() {
   )
 
   const ordered = useMemo(() => {
-    // Depth-first so the table reads like the tree.
     const out: typeof agents = []
     const walk = (id: string) => {
       const agent = index[id]

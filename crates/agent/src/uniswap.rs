@@ -1,53 +1,30 @@
-//! A small client for the Uniswap Trading API (`/v1/quote`, `/v1/swap`).
-//!
-//! A LeashAccount is a contract, so it can't sign Permit2 messages. Every
-//! call therefore sends `x-permit2-disabled: true`: the API then returns
-//! calldata for its approval proxy, which takes tokens by a plain ERC-20
-//! approval. The account grants exactly the trade's amount for that one call
-//! and takes it back right after, instead of the standing unlimited approval
-//! that flow normally implies. Only AMM routes are requested (UniswapX can't
-//! run through the proxy).
-
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-/// The Trading API's default base URL.
 pub const DEFAULT_BASE: &str = "https://trade-api.gateway.uniswap.org/v1";
-/// Ethereum Sepolia, where the Leash mandate tree and accounts live.
 pub const SEPOLIA: u64 = 11_155_111;
-/// The proxy the API targets when Permit2 is disabled (same address on every
-/// supported chain, per the API's no-Permit2 guide).
 pub const APPROVAL_PROXY: &str = "0x0000000085E102724e78eCd2F45DC9cA239Affad";
 
-/// What to ask a quote for.
 #[derive(Debug, Clone)]
 pub struct QuoteAsk {
     pub token_in: String,
     pub token_out: String,
-    /// Exact input, in the input token's base units.
     pub amount_in: u128,
-    /// The LeashAccount that will execute the swap.
     pub swapper: String,
-    /// Percent, e.g. 0.5.
     pub slippage_percent: f64,
 }
 
-/// A quote, with the fields the agent and the account need.
 #[derive(Debug, Clone)]
 pub struct Quote {
-    /// The `quote` object exactly as returned: `/swap` wants it back unchanged.
     pub raw: Value,
     pub request_id: String,
     pub amount_in: u128,
     pub amount_out: u128,
-    /// Uniswap's own floor after slippage; becomes the account's `minOut`.
     pub min_out: u128,
     pub price_impact: Option<f64>,
-    /// Human-readable route, e.g. `[V3] 100.00% = USDC -- 0.05% --> WETH`.
     pub route: String,
 }
 
-/// The transaction `/swap` builds. The account calls `to` with `data`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwapTx {
     pub to: String,
@@ -55,7 +32,6 @@ pub struct SwapTx {
     pub value: String,
 }
 
-/// Trading API client.
 #[derive(Clone)]
 pub struct UniswapApi {
     http: reqwest::Client,
@@ -75,8 +51,6 @@ impl UniswapApi {
         }
     }
 
-    /// From `UNISWAP_API_KEY` (required), `UNISWAP_API_URL` and
-    /// `UNISWAP_CHAIN_ID` (default Sepolia). `None` without a key.
     #[must_use]
     pub fn from_env() -> Option<Self> {
         let key = std::env::var("UNISWAP_API_KEY").ok().filter(|k| !k.trim().is_empty())?;
@@ -90,7 +64,6 @@ impl UniswapApi {
         self.chain_id
     }
 
-    /// The JSON body sent to `/quote`.
     #[must_use]
     pub fn quote_body(&self, ask: &QuoteAsk) -> Value {
         json!({
@@ -107,22 +80,11 @@ impl UniswapApi {
         })
     }
 
-    /// `POST /quote`.
-    ///
-    /// # Errors
-    ///
-    /// HTTP failure, an error answer, or a quote without the expected fields.
     pub async fn quote(&self, ask: &QuoteAsk) -> Result<Quote> {
         let body = self.post("quote", &self.quote_body(ask)).await?;
         parse_quote(&body)
     }
 
-    /// `POST /swap` for a quote; returns the calldata to run through the
-    /// account.
-    ///
-    /// # Errors
-    ///
-    /// HTTP failure, an error answer, or a swap without `to`/`data`.
     pub async fn swap(&self, quote: &Quote) -> Result<SwapTx> {
         let body = self.post("swap", &json!({ "quote": quote.raw, "refreshGasPrice": true })).await?;
         parse_swap(&body)
@@ -156,12 +118,6 @@ fn amount(v: &Value) -> Option<u128> {
     v.as_str().and_then(|s| s.parse().ok()).or_else(|| v.as_u64().map(u128::from))
 }
 
-/// Reads a `/quote` answer.
-///
-/// # Errors
-///
-/// Not a classic (AMM) quote, still wants a Permit2 signature, or is missing
-/// amounts.
 pub fn parse_quote(body: &Value) -> Result<Quote> {
     let routing = body["routing"].as_str().unwrap_or("");
     if routing != "CLASSIC" {
@@ -175,7 +131,6 @@ pub fn parse_quote(body: &Value) -> Result<Quote> {
     let amount_out = amount(&quote["output"]["amount"]).context("quote.output.amount")?;
     let min_out = amount(&quote["output"]["minimumAmount"])
         .or_else(|| {
-            // Older shape: derive the floor from the slippage percentage.
             let slippage = quote["slippage"].as_f64()?;
             let bps = (slippage * 100.0).round() as u128;
             Some(amount_out * (10_000 - bps.min(10_000)) / 10_000)
@@ -192,11 +147,6 @@ pub fn parse_quote(body: &Value) -> Result<Quote> {
     })
 }
 
-/// Reads a `/swap` answer.
-///
-/// # Errors
-///
-/// Missing `swap.to` or `swap.data`.
 pub fn parse_swap(body: &Value) -> Result<SwapTx> {
     let swap = &body["swap"];
     let to = swap["to"].as_str().context("swap.to")?.to_owned();

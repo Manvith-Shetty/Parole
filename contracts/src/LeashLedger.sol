@@ -1,36 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice ENSv2 registry reads the ledger needs to walk a mandate path.
 interface ILeashRegistry {
     function getSubregistry(string calldata label) external view returns (address);
     function getResolver(string calldata label) external view returns (address);
     function getExpiry(uint256 anyId) external view returns (uint64);
 }
 
-/// @notice ENSIP-5 text records on the per-name resolver.
 interface ILeashResolver {
     function text(bytes32 node, string calldata key) external view returns (string memory);
 }
 
-/// @title LeashLedger: swap spending checked against the live ENS mandate tree.
-/// @notice Every LeashAccount is bound to one agent name (e.g. sub.agent.root).
-/// When the account trades, it calls `charge` with what the trade cost in the
-/// budget asset. The ledger walks the name from the top registry down and
-/// checks every node on the way, so a parent's limits bind all of its
-/// children:
-///
-///   - the name is registered and not expired (a revoked or lapsed parent
-///     blocks the whole subtree)
-///   - it is not quarantined (`quarantined` text record empty or "0"), or,
-///     while it is, the trade fits `quarantineAllows` / `quarantineMaxPerCall`
-///   - `swap` is listed in `allowedServices`
-///   - both tokens are listed in `allowedAssets` (no record: budget asset only)
-///   - the cost is within `swapMaxPerCall`
-///   - spent-so-far plus the cost is within `swapBudget`
-///
-/// Spend is recorded per node, so siblings draw down their shared parents.
-/// Any failed check reverts the trade with an error naming the blocking name.
 contract LeashLedger {
     string public constant SERVICE = "swap";
 
@@ -38,11 +18,8 @@ contract LeashLedger {
     ILeashRegistry public immutable TOP_REGISTRY;
     address public immutable BUDGET_ASSET;
 
-    /// account => top-down labels of the agent name, e.g. ["root","agent","sub"].
     mapping(address => string[]) private _labelsOf;
-    /// node => budget-asset units spent through swaps by this node's subtree.
     mapping(bytes32 => uint256) public spent;
-    /// token => symbol used in `allowedAssets` records.
     mapping(address => string) public symbolOf;
 
     enum Reason {
@@ -81,8 +58,6 @@ contract LeashLedger {
         owner = next;
     }
 
-    /// @notice Binds an account to the agent name it trades under.
-    /// @param labelsTopDown labels from the top of the tree down, e.g. ["root","agent","sub"].
     function bindAccount(address account, string[] calldata labelsTopDown) external onlyOwner {
         if (labelsTopDown.length == 0) revert EmptyName();
         delete _labelsOf[account];
@@ -97,7 +72,6 @@ contract LeashLedger {
         emit SymbolSet(token, symbol);
     }
 
-    /// @notice Full ENS-style name of an account, leaf first ("sub.agent.root").
     function nameOf(address account) public view returns (string memory) {
         string[] storage labels = _labelsOf[account];
         if (labels.length == 0) return "";
@@ -108,7 +82,6 @@ contract LeashLedger {
         return _labelsOf[account];
     }
 
-    /// @notice Dry run: what `charge` would decide, without recording anything.
     function check(address account, uint256 amount, address tokenIn, address tokenOut)
         external
         view
@@ -119,8 +92,6 @@ contract LeashLedger {
         (reason, blocker, detail,) = _evaluate(labels, amount, tokenIn, tokenOut);
     }
 
-    /// @notice Called by a bound LeashAccount after a trade. Reverts unless
-    /// every node on the agent's path allows it, then records the spend.
     function charge(uint256 amount, address tokenIn, address tokenOut) external returns (bytes32 leaf) {
         string[] storage labels = _labelsOf[msg.sender];
         if (labels.length == 0) revert NotBound();
@@ -135,8 +106,6 @@ contract LeashLedger {
         leaf = nodes[nodes.length - 1];
         emit Charged(msg.sender, leaf, _nameAt(labels, labels.length - 1), amount, tokenIn, tokenOut);
     }
-
-    // ---------------------------------------------------------------------
 
     struct Level {
         ILeashRegistry registry;
@@ -184,9 +153,6 @@ contract LeashLedger {
         view
         returns (Reason, string memory)
     {
-        // Quarantine shrinks the mandate instead of zeroing it: while the
-        // record is set, only services in `quarantineAllows` pass, and only up
-        // to `quarantineMaxPerCall`. Either record missing means fully frozen.
         string memory q = resolver.text(node, "quarantined");
         if (bytes(q).length != 0 && !_eq(q, "0")) {
             if (!_csvContains(resolver.text(node, "quarantineAllows"), SERVICE)) return (Reason.Quarantined, q);
@@ -225,7 +191,6 @@ contract LeashLedger {
         return bytes(symbol).length != 0 ? symbol : "unknown token";
     }
 
-    /// @dev Name at depth i, leaf first: labels[i] . labels[i-1] ... labels[0].
     function _nameAt(string[] storage labels, uint256 depth) internal view returns (string memory out) {
         out = labels[depth];
         for (uint256 j = depth; j > 0; j--) {
@@ -237,8 +202,6 @@ contract LeashLedger {
         return keccak256(bytes(a)) == keccak256(bytes(b));
     }
 
-    /// @dev Exact, case-sensitive item match in a comma-separated list; spaces
-    /// around items are ignored.
     function _csvContains(string memory csv, string memory item) internal pure returns (bool) {
         bytes memory s = bytes(csv);
         bytes memory it = bytes(item);
@@ -266,7 +229,6 @@ contract LeashLedger {
         return false;
     }
 
-    /// @dev Strict decimal parser: empty, signs, decimals or other characters fail.
     function _parseUint(string memory raw) internal pure returns (bool, uint256) {
         bytes memory b = bytes(raw);
         if (b.length == 0 || b.length > 30) return (false, 0);

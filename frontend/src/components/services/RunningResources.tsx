@@ -17,10 +17,6 @@ function timeLeft(expiresAt: string, now: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-/**
- * Containers agents have paid for, across every compute provider the runner
- * discovered: what's running, for whom, and how long its prepaid time lasts.
- */
 export function RunningResources() {
   const { push } = useToast()
   const ui = useUI()

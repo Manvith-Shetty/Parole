@@ -41,7 +41,6 @@ export function Activity() {
   const [days, setDays] = useState(0)
   const [outcome, setOutcome] = useState<'all' | 'approved' | 'blocked'>('all')
 
-  // Deep link from the command palette: open the event drawer on arrival.
   useEffect(() => {
     const eventId = params.get('event')
     if (!eventId) return

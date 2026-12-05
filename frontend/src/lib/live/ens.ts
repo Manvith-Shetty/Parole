@@ -1,15 +1,3 @@
-/**
- * Reads the Leash mandate tree straight from ENSv2 on Sepolia.
- *
- * The tree lives across one registry per level, linked by subregistry
- * pointers — the same shape `crates/mandate/src/ens.rs` walks for the
- * gateway. Registries can't be enumerated by view calls, so this reader
- * rebuilds the tree from each registry's event log (starting at the top
- * registry and following `SubregistryUpdated` down), then reads every
- * node's *current* state — expiry, resolver, subregistry, text records —
- * in batched calls, so what the dashboard shows is what the guard sees.
- */
-
 import {
   bytesToHex,
   createPublicClient,
@@ -51,9 +39,6 @@ export const resolverAbi = parseAbi([
   'function multicall(bytes[] data) returns (bytes[])',
 ])
 
-/** EAC transfer bits: regular CAN_TRANSFER + its admin. A name whose owner
- * holds any of these can move the token; the registrar's mandate bitmap
- * omits both, which is what makes mandates non-transferable. */
 const TRANSFER_BITS = (1n << 28n) | ((1n << 28n) << 128n)
 
 export const registrarAbi = parseAbi([
@@ -70,7 +55,6 @@ export const registrarAbi = parseAbi([
   'error InvalidOwner()',
 ])
 
-// Event signatures recovered from the live registries' logs.
 const EV = {
   labelRegistered: parseAbiItem(
     'event LabelRegistered(uint256 indexed tokenId, bytes32 indexed labelHash, string label, address owner, uint64 expiry, address indexed sender)',
@@ -115,34 +99,23 @@ export interface TreeEvent {
 }
 
 export interface EnsNode {
-  /** Full name, e.g. `sub.agent.root`. */
   name: string
   label: string
   parent?: string
-  /** Registry holding this label. */
   registry: Address
   labelhash: bigint
-  /** Registry holding this node's children, when wired. */
   subregistry?: Address
-  /** Resolver holding this node's text records (last known if revoked). */
   resolver?: Address
   owner?: Address
   expiresAt?: number
   status: NodeStatus
   records?: MandateRecords
-  /** Why records couldn't be read, when they couldn't. */
   recordsError?: string
-  /** Budget the registrar minted with — the fallback when records are gone. */
   mintBudget?: bigint
-  /** How this name came to exist: a registrar mint, or a direct registration. */
   mintSource: 'registrar' | 'direct'
-  /** Full name this name's records alias to (record aliasing, same resolver). */
   aliasTo?: string
-  /** True when even the owner can't write text records (proven by eth_call probe). */
   locked?: boolean
-  /** True when the token itself can move (proven by eth_call probe). */
   transferable?: boolean
-  /** Whether the registrar has this node bound as a parent. */
   bound: boolean
   createdAt?: number
   createdTx?: Hash
@@ -162,7 +135,6 @@ export function labelhashOf(label: string): bigint {
   return BigInt(keccak256(toBytes(label)))
 }
 
-/** `pay.agent.root` → DNS wire bytes for the `authorize*`/`getAlias` calls. */
 function dnsEncode(name: string): Hash {
   const parts = name.split('.').map((l) => toBytes(l))
   const out = new Uint8Array(parts.reduce((n, p) => n + 1 + p.length, 0) + 1)
@@ -176,7 +148,6 @@ function dnsEncode(name: string): Hash {
   return bytesToHex(out)
 }
 
-/** DNS wire bytes → `agent.root`. Empty input means no alias. */
 function dnsDecode(data: string): string {
   if (!data || data === '0x') return ''
   const bytes = toBytes(data as Hash)
@@ -190,14 +161,8 @@ function dnsDecode(data: string): string {
   return labels.join('.')
 }
 
-/**
- * ENSv2 token ids are the labelhash with its low 32 bits used as a version
- * counter, so a re-registration or unregister bumps the id. Matching on the
- * high bits ties every version of a token back to its label.
- */
 const tokenKey = (id: bigint) => (id >> 32n).toString(16)
 
-/** Block timestamps never change; keep them across polls. */
 const blockTimes = new Map<bigint, number>()
 
 async function timestampsFor(blocks: bigint[]): Promise<void> {
@@ -210,18 +175,10 @@ async function timestampsFor(blocks: bigint[]): Promise<void> {
   )
 }
 
-/**
- * RPCs to read the tree's logs from, in order: the configured one, then
- * VITE_SEPOLIA_RPC_FALLBACKS. Some nodes answer `eth_getLogs` with no logs
- * at all (publicnode has, for hours at a time), which looks exactly like an
- * empty tree.
- */
 const LOG_RPCS = [...new Set([config.sepoliaRpcUrl, ...config.rpcFallbacks])]
 const logClients = LOG_RPCS.map((url) => createPublicClient({ chain: ensChain, transport: http(url, { batch: true }) }))
-/** The RPC that last returned the tree, tried first next time. */
 let logClient = 0
 
-/** Public RPCs cap eth_getLogs ranges; page through in fixed windows. */
 async function logsFor(addresses: Address[], toBlock: bigint): Promise<Log[]> {
   const WINDOW = config.ensLogWindow
   const out: Log[] = []
@@ -250,13 +207,11 @@ interface LabelEntry {
   registry: Address
   label: string
   labelhash: bigint
-  /** Latest token id — re-registration and unregister bump the low 32 bits. */
   tokenId: bigint
   createdBlock: bigint
   createdLogIndex: number
   createdTx: Hash
   owner: Address
-  /** Latest lifecycle transitions, by block order. */
   lastActivation: bigint
   lastUnregister?: bigint
   unregisterTx?: Hash
@@ -265,27 +220,21 @@ interface LabelEntry {
 }
 
 export async function loadTree(): Promise<EnsSnapshot> {
-  // A few blocks behind the head: public RPCs load-balance across nodes, and
-  // one that's a block behind can answer a range past its head with no logs.
   const latestBlock = (await client.getBlockNumber()) - 3n
   const top = addr(config.topRegistry)
   const registrar = addr(config.registrar)
 
-  const entries = new Map<string, LabelEntry>() // `${registry}:${tokenKey}`
+  const entries = new Map<string, LabelEntry>()
   const byRegistry = new Map<string, LabelEntry[]>()
   const parentOfRegistry = new Map<string, { registry: Address; tokenKey: string }>()
   const treeEvents: TreeEvent[] = []
   const pendingEvents: Array<{ kind: TreeEvent['kind']; registry: Address; key: string; log: Log; extra?: Partial<TreeEvent> }> = []
 
-  // 1. Walk registries breadth-first, following subregistry pointers.
   const seen = new Set<string>()
   let frontier: Address[] = [top]
   for (let depth = 0; frontier.length > 0 && depth < 8; depth++) {
     frontier.forEach((r) => seen.add(lc(r)))
     let logs = await logsFor(frontier, latestBlock).catch(() => [] as Log[])
-    // The top registry always has events; none means an RPC that doesn't
-    // serve them, not an empty tree. Try the others, then fail the load so
-    // the last tree read stays on screen.
     for (let tried = 1; depth === 0 && logs.length === 0 && tried < logClients.length; tried++) {
       logClient = (logClient + 1) % logClients.length
       logs = await logsFor(frontier, latestBlock).catch(() => [] as Log[])
@@ -351,7 +300,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     frontier = [...new Set(next.map(lc))].map(addr)
   }
 
-  // 2. Registrar mints: the budget each child was minted with, and its resolver.
   const minted = new Map<string, { budget: bigint; resolver: Address; tx: Hash; block: bigint; logIndex: number }>()
   for (const log of await logsFor([registrar], latestBlock)) {
     if (log.topics[0] !== TOPIC.mandateRegistered) continue
@@ -366,7 +314,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     })
   }
 
-  // 3. Names: a registry's labels hang under whichever node points at it.
   const nameOf = new Map<LabelEntry, string>()
   const fullName = (entry: LabelEntry, guard = 0): string => {
     const cached = nameOf.get(entry)
@@ -381,7 +328,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     (e) => lc(e.registry) === lc(top) || parentOfRegistry.has(lc(e.registry)),
   )
 
-  // Lifecycle ordering: unregister after the latest (re)activation = revoked.
   for (const p of pendingEvents) {
     const entry = entries.get(p.key)
     if (!entry) continue
@@ -392,7 +338,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     if (p.kind === 'renewed' && p.log.blockNumber! > entry.lastActivation) entry.lastActivation = p.log.blockNumber!
   }
 
-  // 4. Current state, batched.
   const stateCalls = reachable.flatMap((e) => [
     { address: e.registry, abi: registryAbi, functionName: 'getExpiry', args: [e.labelhash] } as const,
     { address: e.registry, abi: registryAbi, functionName: 'getResolver', args: [e.label] } as const,
@@ -435,9 +380,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     }
   })
 
-  // 4b. Record aliases: which names share another name's records. Aliasing
-  // only resolves through `resolve()`, so an aliased node reads empty via
-  // `text()` — the reader follows the pointer itself instead.
   const aliased = nodes.filter((n) => n.resolver)
   const aliasResults = await client.multicall({
     contracts: aliased.map(
@@ -458,7 +400,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     if (target) node.aliasTo = target
   })
 
-  // 5. Text records, from the live (or last known) resolver of each node.
   const recordCalls = nodes.flatMap((n) =>
     RECORD_KEYS.map(
       (key) =>
@@ -493,9 +434,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     }
   })
 
-  // 5b. Aliased nodes share their target's records — resolve the pointer the
-  // same way the Universal Resolver would, so the dashboard shows what a
-  // `resolve()` caller sees instead of an empty-record warning.
   const byName = new Map(nodes.map((n) => [n.name, n]))
   for (const node of nodes) {
     if (node.records || !node.aliasTo) continue
@@ -506,10 +444,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     }
   }
 
-  // 5c. Live capability probes (eth_call only — nothing is sent). A locked
-  // name refuses even its owner's writes (proven per name); transferability
-  // is read from the EAC role bitmap on the name's own token resource —
-  // NEVER by attempting a transfer, which a root admin could always force.
   const lockProbes = nodes.map(async (node) => {
     if (!node.resolver || !node.owner || !node.records) return
     try {
@@ -551,7 +485,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     if (r.status === 'success') node.transferable = ((r.result as bigint) & TRANSFER_BITS) !== 0n
   })
 
-  // 6. Timeline: mints, unregisters, renewals — with block timestamps.
   const nameByKey = new Map<string, string>()
   for (const [key, entry] of entries) if (reachable.includes(entry)) nameByKey.set(key, fullName(entry))
 
@@ -561,7 +494,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
     const entry = entries.get(p.key)!
     const mint = minted.get(`${lc(entry.registry)}:${entry.label}`)
     if (p.kind === 'registered') {
-      // Registrar mints carry the budget; direct registrations (the root) don't.
       treeEvents.push({
         kind: mint ? 'minted' : 'registered',
         name,
@@ -572,8 +504,6 @@ export async function loadTree(): Promise<EnsSnapshot> {
         txHash: p.log.transactionHash!,
       })
     } else {
-      // The initial expiry set at registration also emits ExpiryUpdated on
-      // some paths; only count renewals after the name already existed.
       if (p.kind === 'renewed' && p.log.blockNumber === entry.createdBlock) continue
       treeEvents.push({
         kind: p.kind,

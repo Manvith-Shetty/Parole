@@ -37,35 +37,17 @@ export function ancestors(index: AgentIndex, id: string): Agent[] {
   return out
 }
 
-/**
- * Everything a single agent card needs to be drawn, in one place.
- *
- * Authority splits three ways and the three always sum to `authority`:
- *
- *   spent     — settled by this agent or anything beneath it (the roll-up)
- *   reserved  — handed to children but not yet spent by them
- *   free      — neither spent nor delegated; the only part this agent can
- *               still spend directly or grant to a new child
- */
 export interface AgentStats {
-  /** Authority granted to live direct children. */
   delegated: number
-  /** This agent's own settled spend. */
   ownSpent: number
-  /** Own spend plus every descendant's — what the product calls "spent". */
   spent: number
-  /** Delegated authority the children haven't spent yet. */
   reserved: number
-  /** Authority minus roll-up spend: what's left anywhere in this branch. */
   remaining: number
-  /** Free to spend directly or delegate. */
   available: number
-  /** Roll-up spend against authority. */
   utilization: number
   childCount: number
 }
 
-/** Micro-dollar precision: live payments are fractions of a cent. */
 const round = (n: number) => Math.round(n * 1e6) / 1e6
 
 export function statsFor(index: AgentIndex, id: string): AgentStats {
@@ -113,7 +95,6 @@ function rollupSpent(index: AgentIndex, id: string): number {
   return agent.spent + agent.children.reduce((sum, childId) => sum + rollupSpent(index, childId), 0)
 }
 
-/** Status is derived from spend and expiry, except when explicitly revoked. */
 export function deriveStatus(agent: Agent, index: AgentIndex): AgentStatus {
   if (agent.status === 'revoked' || agent.status === 'suspended') return agent.status
   if (agent.expiresAt && new Date(agent.expiresAt).getTime() <= Date.now()) return 'expired'
@@ -164,7 +145,6 @@ export interface DayPoint {
   total: number
 }
 
-/** Daily approved spend for the last `days` days, oldest first. */
 export function dailySpend(
   events: ActivityEvent[],
   days = 14,
@@ -196,7 +176,6 @@ export interface Totals {
   blocked: number
   blockedThisWeek: number
   remaining: number
-  /** Authority the roots have handed to their children. */
   delegated: number
   today: number
   week: number
@@ -247,7 +226,6 @@ export interface AgentSpend {
   share: number
 }
 
-/** Roll-up spend per agent, excluding the root (whose roll-up is the total). */
 export function spendByAgent(agents: Agent[]): AgentSpend[] {
   const index = indexAgents(agents)
   const rows = agents
@@ -259,25 +237,16 @@ export function spendByAgent(agents: Agent[]): AgentSpend[] {
   return rows.map((row) => ({ ...row, share: row.spent / max }))
 }
 
-/** The nearest ancestor whose own authority is gone, if any — what the guard
- *  would name when refusing this agent. */
 export function blockingAncestor(index: AgentIndex, id: string): Agent | undefined {
   return ancestors(index, id).find((a) => a.status === 'revoked' || a.status === 'expired')
 }
 
 export interface CeilingHop {
   agent: Agent
-  /** min(remaining authority, maxPerCall) at this node, in whole units. */
   ceiling: number
   limitedBy: 'remaining authority' | 'max per call'
 }
 
-/**
- * The largest single payment an agent can make right now. The policy engine
- * checks every node root to leaf: the payment must fit what's left of each
- * node's authority (its budget minus everything its subtree has spent) and
- * each node's max per call, so the answer is the smallest of all of them.
- */
 export function effectiveCeiling(index: AgentIndex, id: string): { hops: CeilingHop[]; limit?: CeilingHop } {
   const agent = index[id]
   if (!agent) return { hops: [] }

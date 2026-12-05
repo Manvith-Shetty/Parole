@@ -12,7 +12,6 @@ function message(error: unknown): string {
   return String(error)
 }
 
-/** Longest wait between retries of a gateway that isn't answering. */
 const GATEWAY_BACKOFF_CAP_MS = 5 * 60_000
 
 interface GatewayRound {
@@ -21,11 +20,6 @@ interface GatewayRound {
   refusals?: Refusal[]
 }
 
-/**
- * The gateway is optional — HCS carries the same receipts and refusals — so
- * it's probed with one request (the manifest) and only asked for the rest
- * when it answers.
- */
 async function readGateway(): Promise<GatewayRound> {
   const manifest = await getManifest()
   const [receipts, refusals] = await Promise.allSettled([getReceipts(), getRefusals()])
@@ -36,23 +30,14 @@ async function readGateway(): Promise<GatewayRound> {
   }
 }
 
-/**
- * Polls every live source in parallel. A source that fails keeps its last
- * good value and reports an error, so one flaky RPC never blanks the page.
- *
- * A gateway that doesn't answer is retried with exponential backoff instead
- * of every poll, and nothing polls while the tab is hidden.
- */
 export function useLiveData(enabled: boolean) {
   const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const inFlight = useRef<Promise<void> | null>(null)
   const last = useRef<LiveSnapshot | null>(null)
   const gateway = useRef({ failures: 0, retryAt: 0, error: undefined as string | undefined })
-  // The runner is optional too; it only lists providers here. Same backoff.
   const runner = useRef({ failures: 0, retryAt: 0 })
 
-  /** `force` retries the gateway even while it's backing off. */
   const refresh = useCallback(async (force = false) => {
     if (inFlight.current) return inFlight.current
     const run = (async () => {
@@ -95,7 +80,6 @@ export function useLiveData(enabled: boolean) {
         g.retryAt = Date.now() + wait
         g.error = `${message(gw.reason)} — retrying in ${Math.round(wait / 1000)}s`
       }
-      // Still backing off: keep reporting why, so Settings stays honest.
       if (config.gatewayEnabled && g.error) errors.gateway = g.error
 
       const manifestValue = round?.manifest ?? prev?.manifest
@@ -138,7 +122,6 @@ export function useLiveData(enabled: boolean) {
     const timer = setInterval(() => {
       if (!document.hidden) void refresh()
     }, config.pollMs)
-    // Catch up as soon as the tab is visible again, instead of waiting a tick.
     const onVisible = () => {
       if (!document.hidden) void refresh()
     }

@@ -1,9 +1,3 @@
-//! The `MandateGuard` axum layer: the gate that runs before x402 ever prices
-//! a request. Stacked as the outer `.layer()` on `/v1/infer`, it resolves the
-//! `?agent=` ENS subname, walks its whole ancestor chain, and 403s before any
-//! price tag is issued if one dead or expired ancestor turns up anywhere in
-//! it.
-
 use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
@@ -16,13 +10,8 @@ use meter::Refusal;
 use crate::hcs::{HcsMessage, now_rfc3339};
 use crate::routes::{AppState, InferQuery, error};
 
-/// The one resolver type the gateway builds a guard against, whichever
-/// `MANDATE_MODE` picked it — `MandateGuard` itself doesn't know or care
-/// which.
 pub enum AnyResolver {
-    /// In-memory resolver for local demos, ahead of a deployed registry.
     Mock(std::sync::Arc<MockResolver>),
-    /// The live ENSv2 registry on Sepolia.
     Ens(mandate::SepoliaResolver),
 }
 
@@ -35,12 +24,6 @@ impl MandateResolver for AnyResolver {
     }
 }
 
-/// Axum middleware: gates `/v1/infer` on the resolved mandate tree.
-///
-/// Runs ahead of the x402 paid layer (see `main.rs`'s layer ordering), so an
-/// agent whose mandate is dead never even gets a price quoted. On success,
-/// records the resolved chain against the quote so the settlement receipt
-/// can carry it.
 pub async fn gate(
     State(state): State<AppState>,
     Query(query): Query<InferQuery>,
@@ -81,8 +64,6 @@ pub async fn gate(
     }
 }
 
-/// Runs the policy engine for `agent` spending `amount` on this provider's
-/// service and asset (or the ones given), with the subtree's spending so far.
 pub async fn evaluate(
     state: &AppState,
     agent: &str,
@@ -109,8 +90,6 @@ pub async fn evaluate(
     guard.evaluate(&request, &spent, Some(&tree)).await
 }
 
-/// Keeps a refused payment in the in-memory log and, when HCS is enabled,
-/// publishes it — so a block is as auditable as a settlement.
 fn record_refusal(
     state: &AppState,
     agent: &str,

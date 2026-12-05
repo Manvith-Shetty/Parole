@@ -13,15 +13,10 @@ const VIOLATION_CHECK: Record<string, PolicyCheck['id']> = {
   asset_not_permitted: 'asset',
 }
 
-/** Atomic units of the tree's asset → dollars. */
 function usd(atomic: number | bigint | undefined): string {
   return money(Number(atomic ?? 0) / 10 ** config.assetDecimals)
 }
 
-/**
- * Leash's decision on one payment: the verdict, the reason in plain words,
- * and every check the policy engine ran, with the node that failed each.
- */
 export function PolicyChecklist({ decision, className }: { decision: PolicyDecision; className?: string }) {
   const { live } = useLeash()
   const nodes = live.nodes
@@ -51,7 +46,6 @@ export function PolicyChecklist({ decision, className }: { decision: PolicyDecis
     }
   }
 
-  // The engine's own verdict names the deciding rule; show that one.
   const decidingId = decision.violation ? VIOLATION_CHECK[decision.violation] : undefined
   const deciding = decision.checks.find((c) => c.id === decidingId && c.status === 'fail')
   const reason = decision.approved ? null : (deciding && detail(deciding)) ?? decision.reason

@@ -9,7 +9,6 @@ interface LeashVm {
     function prank(address) external;
 }
 
-/// @notice ENSv2-shaped registry double: expiry, resolver and subregistry per label.
 contract TreeRegistry {
     mapping(uint256 => uint64) public expiries;
     mapping(string => address) public resolvers;
@@ -80,7 +79,6 @@ contract TestToken {
     }
 }
 
-/// @notice Permit2 double: owner -> token -> spender allowance with expiry.
 contract TestPermit2 {
     struct Allowance {
         uint160 amount;
@@ -102,7 +100,6 @@ contract TestPermit2 {
     }
 }
 
-/// @notice Router double: pulls tokenIn via Permit2 and pays tokenOut to `recipient`.
 contract TestRouter {
     TestPermit2 public immutable permit2;
 
@@ -122,8 +119,6 @@ contract TestRouter {
     }
 }
 
-/// @notice Shaped like the Uniswap API's approval proxy: pulls `amount` of
-/// `token` from the caller by a plain transferFrom, then pays out.
 contract TestProxy {
     function execute(address token, address tokenOut, uint256 amount, uint256 amountOut, address recipient) external {
         require(TestToken(token).transferFrom(msg.sender, address(this), amount), "pull failed");
@@ -208,8 +203,6 @@ contract LeashAccountTest {
         weth.mint(address(account), 5 ether);
     }
 
-    // --- happy path -------------------------------------------------------
-
     function testAllowedSwapChargesEveryAncestor() public {
         uint256 out = _buyWeth(account, AGENT, 40_000_000);
         require(out == 0.01 ether, "received");
@@ -234,8 +227,6 @@ contract LeashAccountTest {
         require(reason == LeashLedger.Reason.OverMaxPerCall, "dry run over max");
     }
 
-    // --- refusals ---------------------------------------------------------
-
     function testQuarantinedLeafCannotTrade() public {
         r3.setText(subNode, "quarantined", "read untrusted post 0xabc");
         _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "read untrusted post 0xabc");
@@ -245,9 +236,7 @@ contract LeashAccountTest {
         r3.setText(subNode, "quarantined", "news:0x5f3e");
         r3.setText(subNode, "quarantineAllows", "swap");
         r3.setText(subNode, "quarantineMaxPerCall", "5000000");
-        // A small trade still goes through while quarantined...
         _buyWeth(account, AGENT, 5_000_000);
-        // ...the size the injected post asked for doesn't.
         _expectRefused(account, AGENT, 25_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "news:0x5f3e");
     }
 
@@ -282,7 +271,6 @@ contract LeashAccountTest {
         _buyWeth(account, AGENT, 50_000_000);
         _buyWeth(account, AGENT, 50_000_000);
         _buyWeth(sibling, SIB_AGENT, 50_000_000);
-        // agent.root has 150 USDC; the sibling's next 10 USDC would make 160.
         _expectRefused(sibling, SIB_AGENT, 10_000_000, LeashLedger.Reason.OverBudget, "agent.root", "swapBudget");
         require(ledger.spent(agentNode) == 150_000_000, "agent total");
     }
@@ -333,7 +321,6 @@ contract LeashAccountTest {
     }
 
     function testRouterCannotPullMoreThanAmountIn() public {
-        // Router asks for 20 USDC while the agent declared 10: Permit2 caps the pull.
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 20_000_000, 0.01 ether, address(account)));
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
@@ -404,8 +391,6 @@ contract LeashAccountTest {
         (bool ok,) = address(account).call(abi.encodeCall(LeashAccount.withdraw, (address(usdc), AGENT, 1)));
         require(!ok, "agent withdrew");
     }
-
-    // --- helpers ----------------------------------------------------------
 
     function _seed(TextResolver r, bytes32 node, string memory budget, string memory maxPerCall) internal {
         r.setText(node, "allowedServices", "inference,ops,swap");

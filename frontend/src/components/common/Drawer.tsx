@@ -62,7 +62,6 @@ export function Drawer({
   )
 }
 
-/** Label/value row used throughout the drawers. */
 export function Row({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-hairline py-2.5 last:border-0">

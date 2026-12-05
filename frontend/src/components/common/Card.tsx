@@ -45,7 +45,6 @@ export function CardHead({
   )
 }
 
-/** Small caption used above dense figures. Sentence case, never tracked-out caps. */
 export function Caption({ children, className }: { children: ReactNode; className?: string }) {
   return <p className={cx('text-[12px] leading-4 text-faint', className)}>{children}</p>
 }

@@ -12,7 +12,6 @@ export function LiveActivity({
   events: ActivityEvent[]
   onSelect: (event: ActivityEvent) => void
   limit?: number
-  /** Two columns on wide screens; off for narrow cards. */
   columns?: boolean
 }) {
   const { index } = useLeash()

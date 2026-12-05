@@ -6,7 +6,6 @@ import type {
   Service,
 } from '../lib/types'
 
-/** Seeded PRNG so a reload gives the same demo, not a different one. */
 function rng(seed: number) {
   let a = seed
   return () => {
@@ -109,7 +108,6 @@ export const SERVICES: Service[] = [
   { id: 'svc_storage', name: 'Storage', category: 'Storage', connected: true, resource: 'storage', endpoint: 's3://leash-prod' },
 ]
 
-/** Which service each agent actually buys from, used to keep the log coherent. */
 const AGENT_SERVICES: Record<string, string[]> = {
   root: ['Storage'],
   compute: ['AWS Compute', 'Storage'],
@@ -147,7 +145,6 @@ interface Seed {
   account: string
 }
 
-/** The demo hierarchy. Child authority always fits inside the parent's. */
 const SEEDS: Seed[] = [
   {
     id: 'root',
@@ -284,13 +281,11 @@ function buildAgents(): Agent[] {
     if (agent.parentId) byId.get(agent.parentId)!.children.push(agent.id)
   }
 
-  // ETL has burned 84% of its own ceiling — the agent the demo points at.
   byId.get('etl')!.status = 'warning'
 
   return [...byId.values()]
 }
 
-/** Approved payments that add up, per agent, to exactly that agent's spend. */
 function buildPayments(agents: Agent[]): ActivityEvent[] {
   const random = rng(0x1eaa5)
   const events: ActivityEvent[] = []
@@ -301,8 +296,6 @@ function buildPayments(agents: Agent[]): ActivityEvent[] {
     const policy = POLICIES.find((p) => p.id === agent.policyId)!
     const count = 8 + Math.floor(random() * 8)
 
-    // Random weights normalised to the agent's exact total, so the log and the
-    // meters can never disagree.
     const weights = Array.from({ length: count }, () => 0.4 + random() * 1.6)
     const total = weights.reduce((a, b) => a + b, 0)
     const days = Array.from({ length: count }, () => random() * 13.6).sort((a, b) => b - a)
@@ -337,7 +330,6 @@ function buildPayments(agents: Agent[]): ActivityEvent[] {
   return events
 }
 
-/** 23 refusals, each with the ceiling that actually stopped it. */
 function buildBlocked(): ActivityEvent[] {
   const random = rng(0x5ea51)
   const shapes: Array<{
@@ -395,7 +387,6 @@ function buildBlocked(): ActivityEvent[] {
   return events
 }
 
-/** Delegation and creation events, so the tree has a history behind it. */
 function buildLifecycle(agents: Agent[]): ActivityEvent[] {
   const random = rng(0xbeef1)
   const events: ActivityEvent[] = []
@@ -436,7 +427,6 @@ function buildLifecycle(agents: Agent[]): ActivityEvent[] {
   return events
 }
 
-/** A handful of events in the last hour, so the live panel opens with a pulse. */
 function buildRecent(): ActivityEvent[] {
   const random = rng(0xfade)
   return [
@@ -490,8 +480,6 @@ export function buildInitialState(): InitialState {
   const agents = buildAgents()
   const payments = buildPayments(agents)
 
-  // The three scripted recent events are already inside each agent's spend
-  // total, so drop an equivalent generated payment to keep the sums exact.
   const recent = buildRecent()
   for (const pinned of recent) {
     if (pinned.kind !== 'payment.approved') continue

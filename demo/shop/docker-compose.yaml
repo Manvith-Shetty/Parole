@@ -1,13 +1,3 @@
-# A small shop for Leash's agents to keep alive: a web front end, an API
-# and a Redis cache. The ops provider (a gateway with OPS_COMPOSE_FILE set
-# to this file) sells repair actions on it; scripts/demo-providers.sh
-# starts both.
-#
-#   docker compose -f demo/shop/docker-compose.yaml up -d
-#   open http://localhost:8088
-#
-# Nothing restarts on its own (restart: "no"), so an outage stays an
-# outage until an agent pays to fix it.
 name: leash-shop
 
 services:

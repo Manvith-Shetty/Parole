@@ -24,12 +24,10 @@ export const KIND_TONE: Record<ActivityKind, { dot: string; text: string }> = {
   'compute.stopped': { dot: 'bg-idle', text: 'text-muted' },
 }
 
-/** The event's amount in its own asset. */
 export function eventAmount(event: ActivityEvent): string {
   return amountIn(event.amount ?? 0, event.assetSymbol)
 }
 
-/** One plain sentence describing what happened, used in every feed. */
 export function describe(event: ActivityEvent, index: AgentIndex): string {
   const agent = index[event.agentId]?.name ?? event.agentId
   const target = event.targetAgentId ? (index[event.targetAgentId]?.name ?? event.targetAgentId) : undefined
@@ -57,7 +55,6 @@ export function describe(event: ActivityEvent, index: AgentIndex): string {
   }
 }
 
-/** Terse form for the live stream: "GPU Agent paid $42.80". */
 export function describeShort(event: ActivityEvent, index: AgentIndex): string {
   const agent = index[event.agentId]?.name ?? event.agentId
   switch (event.kind) {

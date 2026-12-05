@@ -5,11 +5,6 @@ import "../src/MandateRegistrar.sol";
 import "../src/LeashLedger.sol";
 import "../src/LeashAccount.sol";
 
-/// @notice Runs against real Sepolia contracts: the ENSv2 factory and
-/// implementations, Circle's USDC, WETH, Permit2, the Universal Router and the
-/// 0.05% USDC/WETH Uniswap v3 pool. Run:
-///   forge test --match-contract LeashForkTest --fork-url $SEPOLIA_RPC_URL -vv
-/// Without a Sepolia fork every test returns early.
 interface ForkVm {
     function warp(uint256) external;
     function prank(address) external;
@@ -47,21 +42,17 @@ interface IERC20F2 {
 contract LeashForkTest {
     ForkVm internal constant vm = ForkVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    // ENSv2 Sepolia (same constants as script/DeployMandate.s.sol)
     address internal constant FACTORY = 0x10dC6333CDFe1FCEf624c6e0a8221b91804Cd7ef;
     address internal constant USER_REGISTRY_IMPL = 0x624a25d67B59D587752EbEc8DdeD8827dAe52050;
     address internal constant RESOLVER_IMPL = 0x9EAe5C2730a7dD16BDD1DeE6421a1B91e3B0365e;
 
-    // Tokens and Uniswap on Sepolia
     address internal constant USDC = 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238;
     address internal constant WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
     address internal constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
     address internal constant UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
-    /// Universal Router 2.1.2 and the approval proxy the Uniswap Trading API uses on Sepolia
-    /// (developers.uniswap.org: supported chains; no-Permit2 workflow).
     address internal constant UNIVERSAL_ROUTER_API = 0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3;
     address internal constant API_PROXY = 0x0000000085E102724e78eCd2F45DC9cA239Affad;
-    address internal constant POOL_005 = 0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1; // USDC/WETH 0.05%
+    address internal constant POOL_005 = 0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1;
 
     uint256 internal constant ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111;
     uint256 internal constant REGISTRAR_RENEW = (uint256(1) << 0) | (uint256(1) << 16);
@@ -82,7 +73,6 @@ contract LeashForkTest {
     bytes32 internal agentNode;
     bytes32 internal subNode;
 
-    /// ENSv2 names are ERC-1155 tokens; this test contract owns the tree.
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
         return 0xf23a6e61;
     }
@@ -135,7 +125,6 @@ contract LeashForkTest {
         l2.setParent(address(l1), "root");
         l3.setParent(address(l2), "agent");
 
-        // The taint watcher may write only `quarantined` on the leaf.
         r3.authorizeTextRoles(_dns3("sub", "agent", "root"), "quarantined", WATCHER, true);
 
         ledger = new LeashLedger(ILeashRegistry(address(l1)), USDC);
@@ -151,7 +140,7 @@ contract LeashForkTest {
         ledger.bindAccount(address(account), labels);
 
         vm.prank(POOL_005);
-        IERC20F(USDC).transfer(address(account), 200_000_000); // 200 test USDC
+        IERC20F(USDC).transfer(address(account), 200_000_000);
     }
 
     function testRealSwapThroughUniversalRouter() public {
@@ -164,13 +153,10 @@ contract LeashForkTest {
         require(ledger.spent(rootNode) == 20_000_000, "root charged");
     }
 
-    /// The route the Uniswap Trading API uses for accounts that can't sign
-    /// (x-permit2-disabled): an exact approval to its proxy, which pulls the
-    /// tokens and runs Universal Router 2.1.2.
     function testRealSwapThroughTheApiProxy() public {
         if (!_onSepolia()) return;
         uint256 amountIn = 15_000_000;
-        bytes memory commands = hex"00"; // V3_SWAP_EXACT_IN, paid from the router's balance
+        bytes memory commands = hex"00";
         bytes[] memory inputs = new bytes[](1);
         inputs[0] = abi.encode(address(account), amountIn, uint256(1), abi.encodePacked(USDC, uint24(500), WETH), false, new uint256[](0));
         bytes memory call_ = abi.encodeWithSignature(
@@ -231,10 +217,8 @@ contract LeashForkTest {
         _expectRefusal(10_000_000, LeashLedger.Reason.Expired, "sub.agent.root", "expired or revoked");
     }
 
-    // --- helpers ----------------------------------------------------------
-
     function _swapCall(uint256 amountIn, uint256 minOut) internal view returns (bytes memory) {
-        bytes memory commands = hex"00"; // V3_SWAP_EXACT_IN
+        bytes memory commands = hex"00";
         bytes[] memory inputs = new bytes[](1);
         inputs[0] = abi.encode(address(account), amountIn, minOut, abi.encodePacked(USDC, uint24(500), WETH), true);
         return abi.encodeWithSignature("execute(bytes,bytes[],uint256)", commands, inputs, block.timestamp + 600);

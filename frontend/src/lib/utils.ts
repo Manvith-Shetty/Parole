@@ -17,7 +17,6 @@ const usdWhole = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 0,
 })
 
-/** Sub-cent amounts are the norm for metered payments; keep their digits. */
 const usdSmall = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -25,11 +24,6 @@ const usdSmall = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 6,
 })
 
-/**
- * Dollars (the dashboard's asset is USDC). Whole numbers drop the cents,
- * amounts under a dollar keep up to six decimals so a $0.000526 payment
- * doesn't render as $0.00.
- */
 export function money(value: number): string {
   if (!Number.isFinite(value)) return '—'
   if (Number.isInteger(value)) return usdWhole.format(value)
@@ -41,7 +35,6 @@ export function moneyExact(value: number): string {
   return Math.abs(value) < 1 && value !== 0 ? usdSmall.format(value) : usd.format(value)
 }
 
-/** An amount in some other asset (e.g. an HBAR receipt), as `0.000526 HBAR`. */
 export function amountIn(value: number, symbol?: string): string {
   if (!symbol || symbol === 'USDC' || symbol === 'USD') return money(value)
   const digits = Math.abs(value) < 1 ? 8 : 4
@@ -132,7 +125,6 @@ export const STATUS_LABEL: Record<AgentStatus, string> = {
   revoked: 'Revoked',
 }
 
-/** Status colours live here so the tree, tables, badges and drawers agree. */
 export const STATUS_TONE: Record<AgentStatus, { text: string; dot: string; ring: string }> = {
   active: { text: 'text-authority', dot: 'bg-authority', ring: 'bg-authority/15' },
   warning: { text: 'text-warn', dot: 'bg-warn', ring: 'bg-warn/15' },
@@ -154,7 +146,6 @@ export function resourceLabel(id: ResourceKind): string {
   return RESOURCES.find((r) => r.id === id)?.label ?? id
 }
 
-/** Deterministic-enough id for locally created records. */
 export function makeId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`
 }

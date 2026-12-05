@@ -1,23 +1,3 @@
-//! Reads a subname's live mandate policy from a real ENSv2 hierarchy on Sepolia.
-//!
-//! The tree lives across one [`PermissionedRegistry`](https://docs.ens.domains/ensv2/permissioned-registry)
-//! per level (e.g. `root` in L1, `agent` in L2, `sub` in L3), linked by
-//! `setSubregistry` pointers. This reader walks DOWN from the configured
-//! top-level registry following those pointers, so a name only resolves when
-//! the on-chain hierarchy actually contains it — no string-splitting
-//! shortcuts, no hardcoded level addresses.
-//!
-//! Per level, two reads: `getExpiry(labelhash)` first, then `getResolver(label)`
-//! for the `PermissionedResolver` holding that name's records. Policy comes
-//! from ENSIP-5 `text(node, key)` records for `budget`, `allowedServices`,
-//! `ratePerMinute`, `maxPerCall`, keyed by the full name's namehash.
-//!
-//! Dead ancestors are attributed precisely: a missing pointer or resolver on
-//! a never-registered name is `NotFound`; an expired entry surfaces as
-//! `AncestorExpired` carrying the dead ancestor's full name, so
-//! [`MandateGuard`](crate::MandateGuard) blames `root` — not the leaf that
-//! merely walks through it.
-
 use alloy::primitives::{Address, B256, U256, keccak256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::sol;
@@ -40,19 +20,13 @@ sol! {
     }
 }
 
-/// Resolves mandate policy from a live ENSv2 hierarchy over any [`Provider`].
 #[derive(Clone)]
 pub struct EnsResolver<P> {
     provider: P,
-    /// Registry holding the TOP of our namespace (level holding `root`).
-    /// Deeper levels are discovered by walking `getSubregistry` pointers,
-    /// so only this one address is ever configured.
     top_registry: Address,
 }
 
 impl<P: Provider + Clone> EnsResolver<P> {
-    /// Builds a resolver against `top_registry` using an already-constructed
-    /// provider.
     pub const fn new(provider: P, top_registry: Address) -> Self {
         Self {
             provider,
@@ -61,30 +35,17 @@ impl<P: Provider + Clone> EnsResolver<P> {
     }
 }
 
-/// Builds an [`EnsResolver`] over a plain HTTP JSON-RPC endpoint.
-///
-/// The provider is type-erased ([`DynProvider`]) so `EnsResolver<DynProvider>`
-/// is a single, nameable type regardless of transport — the same type
-/// [`MandateGuard`](crate::MandateGuard) can be built against whether the
-/// gateway picks it at compile time or at runtime from configuration.
 #[must_use]
 pub fn http(rpc_url: Url, top_registry: Address) -> EnsResolver<DynProvider> {
     let provider = ProviderBuilder::new().connect_http(rpc_url).erased();
     EnsResolver::new(provider, top_registry)
 }
 
-/// Builds an [`EnsResolver`] straight from [`EnsEnv::from_env`](crate::EnsEnv::from_env)
-/// — `SEPOLIA_RPC_URL` and `MANDATE_REGISTRY_ADDRESS`.
-///
-/// # Errors
-///
-/// Returns an error when either variable is missing or fails to parse.
 pub fn from_env() -> Result<EnsResolver<DynProvider>, String> {
     let env = crate::EnsEnv::from_env()?;
     Ok(http(env.rpc_url, env.registry))
 }
 
-/// ENSIP-1 namehash.
 fn namehash(name: &str) -> B256 {
     if name.is_empty() {
         return B256::ZERO;
@@ -95,12 +56,10 @@ fn namehash(name: &str) -> B256 {
     })
 }
 
-/// Labelhash as the `anyId` the registry's expiry views accept.
 fn labelhash(label: &str) -> U256 {
     U256::from_be_bytes(keccak256(label.as_bytes()).0)
 }
 
-/// Strips the leftmost label to get the parent name, or `None` at the root.
 fn parent_of(name: &str) -> Option<String> {
     name.split_once('.').map(|(_, rest)| rest.to_owned())
 }
@@ -119,10 +78,6 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             return Err(MandateError::NotFound(ens_name.to_owned()));
         }
 
-        // Walk down: top registry holds the last label; each getSubregistry
-        // pointer leads to the registry holding the next label down. A zero
-        // pointer means the ancestor at this level is gone: never-registered
-        // (expiry 0) is NotFound, an expired entry names its ancestor.
         let mut registry_addr = self.top_registry;
         for depth in (1..labels.len()).rev() {
             let reg = IRegistry::new(registry_addr, self.provider.clone());
@@ -148,9 +103,6 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
 
         let leaf = labels[0];
         let reg = IRegistry::new(registry_addr, self.provider.clone());
-        // Expiry and resolver in one round trip. Expiry is judged first: an
-        // expired leaf must report Expired even though its resolver reads
-        // back as zero (expired entries resolve to address(0)).
         let expiry_call = reg.getExpiry(labelhash(leaf));
         let resolver_call = reg.getResolver(leaf.to_owned());
         let (leaf_expiry, resolver_address) = tokio::join!(expiry_call.call(), resolver_call.call());
@@ -186,7 +138,6 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             }
         };
 
-        // Every record in one round trip.
         let (budget, rate_per_minute, max_per_call, allowed_services, allowed_assets, quarantined, q_allows, q_max) = tokio::join!(
             text("budget"),
             text("ratePerMinute"),
@@ -214,7 +165,6 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
                 .collect()
         };
         let allowed_services = list(allowed_services?);
-        // Optional: names minted before it existed simply don't have it.
         let allowed_assets = list(allowed_assets.unwrap_or_default());
 
         Ok(MandateNode {
@@ -225,12 +175,10 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             max_per_call,
             expires_at,
             parent: parent_of(ens_name),
-            // A failed read is treated as quarantined: fail closed.
             quarantined: match quarantined {
                 Ok(raw) => crate::resolver::quarantine_reason(&raw),
                 Err(e) => Some(format!("quarantine record unreadable: {e}")),
             },
-            // Missing or malformed means frozen while quarantined.
             quarantine_allows: list(q_allows.unwrap_or_default()),
             quarantine_max_per_call: q_max.ok().and_then(|raw| raw.trim().parse().ok()).unwrap_or(0),
         })
@@ -248,7 +196,6 @@ mod tests {
 
     #[test]
     fn namehash_matches_the_known_eth_tld_value() {
-        // Canonical ENSIP-1 test vector.
         let expected: B256 =
             "0x93cdeb708b7545dc668eb9280176169d1c33cfd8ed6f04690a0bcc88a93fc4ae"
                 .parse()

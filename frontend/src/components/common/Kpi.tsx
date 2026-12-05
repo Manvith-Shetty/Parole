@@ -1,10 +1,6 @@
 import type { ReactNode } from 'react'
 import { cx } from '../../lib/utils'
 
-/**
- * KPI tile. The figure leads; the footnote is the sentence that makes it mean
- * something. No eyebrow labels in caps — the label sits quietly above.
- */
 export function Kpi({
   label,
   value,

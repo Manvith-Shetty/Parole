@@ -1,11 +1,3 @@
-/**
- * Reads Hedera testnet through the public mirror node — no key, no gateway.
- *
- * The gateway publishes every settlement receipt and every mandate refusal
- * to one HCS topic (told apart by `kind`), so replaying that topic gives the
- * dashboard the full audit trail even when the gateway itself is offline.
- */
-
 import { config } from '../config'
 import type { ComputeEvent, Receipt, Refusal, ServiceAnnouncement } from '../gateway/types'
 
@@ -32,16 +24,11 @@ function decodeBase64Json(base64: string): unknown {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-/** Consensus timestamps are `seconds.nanos`; turn one into ISO 8601. */
 export function consensusToIso(timestamp: string): string {
   const [seconds, nanos = '0'] = timestamp.split('.')
   return new Date(Number(seconds) * 1000 + Math.floor(Number(nanos.padEnd(9, '0')) / 1e6)).toISOString()
 }
 
-/**
- * Newest-first replay of the topic, up to `maxPages` × 100 messages.
- * Receipts, refusals and service announcements; anything else is skipped.
- */
 export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEntry[]> {
   const out: TopicEntry[] = []
   let path: string | null = `/api/v1/topics/${topicId}/messages?limit=100&order=desc`
@@ -74,12 +61,8 @@ export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEnt
 export interface PayerAccount {
   id: string
   hbar: number
-  /** Balance of the configured asset token, in whole units. */
   token?: number
-  /** Whether the account is associated with the asset token at all. */
   associated: boolean
-  /** Whether it picks up new tokens on first receipt (HIP-904), so it
-   *  needs no explicit association — only a balance. */
   autoAssociates: boolean
 }
 

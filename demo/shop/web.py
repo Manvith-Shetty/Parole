@@ -1,8 +1,3 @@
-"""The shop's front end: a page, plus /api/* proxied to the API.
-
-GET /health       200 while this process serves requests
-GET /api/visits   the API's answer, or 502 when the API can't be reached
-"""
 import json
 import os
 import sys
@@ -22,10 +17,8 @@ document.getElementById('v').textContent=r.ok?`Visits: ${d.visits}`:`Down: ${d.e
 catch(e){document.getElementById('v').textContent='Down: '+e}}
 tick();setInterval(tick,2000)</script>"""
 
-
 def log(message):
     print(f"{time.strftime('%H:%M:%S')} {message}", file=sys.stderr, flush=True)
-
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, body, kind="application/json"):
@@ -56,7 +49,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
-
 
 if __name__ == "__main__":
     log("web listening on :8080")

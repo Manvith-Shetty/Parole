@@ -421,10 +421,6 @@ export function CreateAgentModal({
   )
 }
 
-/**
- * The screen that explains the whole product: the parent's ceiling, what it has
- * already committed, and the slice this new agent would take out of what's left.
- */
 function ParentConstraint({
   parentName,
   authority,

@@ -118,7 +118,6 @@ export function Topbar({
   )
 }
 
-/** The Sepolia wallet that signs tree changes (revoke, renew, create). */
 function WalletButton() {
   const { live } = useLeash()
   const { push } = useToast()

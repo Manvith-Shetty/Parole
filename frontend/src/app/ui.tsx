@@ -13,7 +13,6 @@ interface UIState {
   runPreset?: RunPreset
 }
 
-/** Opens the run modal pre-filled, e.g. to add time to a running container. */
 export interface RunPreset {
   service: string
   prompt?: string

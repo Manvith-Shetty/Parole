@@ -73,7 +73,6 @@ export function Mono({ children, className }: { children: ReactNode; className?:
   )
 }
 
-/** On-chain traits the reader proves live: aliasing, locks, transferability. */
 export function TraitPills({ agent, className }: { agent: Agent; className?: string }) {
   const mandate = agent.mandate
   if (!mandate) return null

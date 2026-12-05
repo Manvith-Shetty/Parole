@@ -7,11 +7,6 @@ import { Select } from '../common/Field'
 import { useToast } from '../../app/toast'
 import { PaymentResult } from './PaymentResult'
 
-/**
- * Demo controls. Everything here goes through the same authorization path the
- * real gateway would call, so a blocked payment is blocked by the policy, not
- * by a script.
- */
 export function DemoControls({
   onRequestCreate,
   onRequestRevoke,

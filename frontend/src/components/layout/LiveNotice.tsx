@@ -8,12 +8,6 @@ const SOURCE_LABEL = {
   payer: 'Shared wallet balance',
 } as const
 
-/**
- * Anything the live data can't be trusted for right now: a source that
- * didn't answer, or a configuration that will make payments fail. The
- * gateway being offline is normal (HCS carries the same records), so it's
- * only mentioned when HCS is down too.
- */
 export function LiveNotice() {
   const { live } = useLeash()
   if (!live.active || !live.ready) return null

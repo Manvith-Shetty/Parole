@@ -1,15 +1,3 @@
-//! Demo buyer: discovers metered inference providers, compares quotes
-//! against a budget, and pays the cheapest one that will have it — subject
-//! to its mandate.
-//!
-//! No API keys, no accounts, no subscriptions: the agent's Hedera key and
-//! its ENS mandate subname are the only credentials, and each request is
-//! paid for on its own.
-//!
-//! ```bash
-//! cargo run -p agent --bin agent
-//! ```
-
 use agent::client::{Client, Offer, PurchaseOutcome, Wallet, hashscan_tx};
 use agent::env::AgentEnv;
 use anyhow::{Context, Result, bail};
@@ -28,7 +16,6 @@ async fn main() -> Result<()> {
     println!("prompt  \"{}\"", env.prompt);
     println!();
 
-    // 1. Discovery — ask every known provider what it sells and how it prices.
     println!("── discovery ────────────────────────────────────────────");
     let request = QuoteRequest {
         prompt: env.prompt.clone(),
@@ -57,7 +44,6 @@ async fn main() -> Result<()> {
         bail!("no provider answered; is the gateway running?");
     }
 
-    // 2. Selection — cheapest quote the budget can cover.
     println!();
     println!("── selection ────────────────────────────────────────────");
     let affordable: Vec<&Offer> = offers
@@ -84,8 +70,6 @@ async fn main() -> Result<()> {
         offers.len().saturating_sub(1)
     );
 
-    // 3. Check Leash, then pay — one 402, one signed TransferTransaction, one
-    //    settlement, gated on the mandate the whole way.
     println!();
     println!("── payment ──────────────────────────────────────────────");
     println!("  POST {}&agent={}", chosen.quote.infer_url, env.agent_ens_name);
@@ -109,7 +93,6 @@ async fn main() -> Result<()> {
                 None => println!("  settled  (no PAYMENT-RESPONSE header returned)"),
             }
 
-            // 4. The thing that was actually bought.
             println!();
             println!("── result ───────────────────────────────────────────────");
             println!("  provider {} / {}", result.provider, result.model);

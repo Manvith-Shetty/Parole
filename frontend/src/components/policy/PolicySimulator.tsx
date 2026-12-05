@@ -10,16 +10,10 @@ import { PolicyChecklist } from './PolicyChecklist'
 
 const SERVICES = config.services
 
-/**
- * Asks the gateway's policy engine about a payment that never happens: the
- * same evaluation `/v1/infer` runs before it names a price, minus paying,
- * recording or reserving anything.
- */
 export function PolicySimulator() {
   const { agents } = useLeash()
   const choices = useMemo(() => agents.filter((a) => a.parentId), [agents])
   const [picked, setPicked] = useState('')
-  // Agents arrive after the first render; until one is picked, default to the deepest demo agent.
   const agent = choices.some((a) => a.id === picked)
     ? picked
     : (choices.find((a) => a.id === config.defaultAgent)?.id ?? choices[0]?.id ?? '')

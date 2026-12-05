@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @notice Isolates the UserRegistry initialize() step on a Sepolia fork to
-/// see what roles actually land on ROOT. Run:
-/// forge test --match-contract FactoryInitTest --fork-url $SEPOLIA_RPC_URL -vvv
 interface IFactory {
     function deployProxy(address implementation, uint256 salt, bytes memory data)
         external

@@ -9,37 +9,14 @@ interface IERC20Min {
     function transfer(address to, uint256 amount) external returns (bool);
 }
 
-/// @notice Permit2's allowance entry point (the Universal Router pulls tokens through it).
 interface IPermit2Min {
     function approve(address token, address spender, uint160 amount, uint48 expiration) external;
 }
 
-/// @title LeashAccount: an agent's trading account that enforces its mandate.
-/// @notice The account holds the funds. The agent only has a session key that
-/// can call `swap`; it can't move tokens any other way. Each swap:
-///
-///   1. goes only to a target the owner allowed (a Universal Router, or the
-///      Uniswap API's approval proxy), and lets that target take exactly
-///      `amountIn` of `tokenIn` for this one call: through Permit2 for a
-///      router, or by a plain approval for the proxy, reset to zero after;
-///   2. runs the call as given (for example calldata from the Uniswap API),
-///      without trying to understand the route;
-///   3. checks the outcome from balance changes: no more than `amountIn` left,
-///      at least `minOut` arrived;
-///   4. asks the LeashLedger to charge the budget-asset cost against the agent's
-///      ENS mandate. Any refusal (expired, quarantined, over budget, wrong
-///      asset) reverts the whole trade.
-///
-/// Because the checks run on results, they hold for any route, pool or
-/// protocol behind the target.
 contract LeashAccount {
-    /// How a target is allowed to take tokens.
     enum Approval {
         None,
-        /// Permit2 allowance for this block only (Universal Router).
         Permit2,
-        /// A plain ERC-20 approval of exactly the amount, reset after the call
-        /// (the Uniswap API's proxy used with `x-permit2-disabled`).
         Direct
     }
 
@@ -120,9 +97,6 @@ contract LeashAccount {
         emit Withdrawn(token, to, amount);
     }
 
-    /// @notice Runs one trade under the agent's mandate.
-    /// @param target an allowed router or proxy.
-    /// @param call full calldata for the target; its recipient must be this account.
     function swap(
         address target,
         address tokenIn,
@@ -159,8 +133,6 @@ contract LeashAccount {
         emit Swapped(target, tokenIn, tokenOut, spentIn, received, budgetSpent);
     }
 
-    /// @dev Grants (amount > 0) or withdraws (amount == 0) the target's right
-    /// to take `token`.
     function _allow(Approval mode, address target, address token, uint256 amount) internal {
         if (mode == Approval.Permit2) {
             IERC20Min(token).approve(address(PERMIT2), amount);

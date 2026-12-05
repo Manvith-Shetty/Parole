@@ -1,4 +1,3 @@
-/** 16px stroke icons, drawn on the same 16-unit grid so the nav stays even. */
 const props = {
   viewBox: '0 0 16 16',
   fill: 'none',

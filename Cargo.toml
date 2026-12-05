@@ -8,7 +8,6 @@ meter = { path = "crates/meter" }
 mandate = { path = "crates/mandate" }
 agent = { path = "crates/agent" }
 
-# x402 protocol, Hedera exact scheme, HTTP transport
 r402-protocol = "0.21"
 r402-server = "0.21"
 r402-client = "0.21"
@@ -16,10 +15,8 @@ r402-facilitator = { version = "0.21", features = ["http-client"] }
 r402-http = { version = "0.21", features = ["client", "server"] }
 r402-hedera = { version = "0.21", features = ["client", "server"] }
 
-# Hedera consensus service (receipt audit trail) + scheduled transactions
 hedera = "0.43"
 
-# ENSv2 Sepolia reads for the mandate tree
 alloy = { version = "2", features = ["full"] }
 
 anyhow = "1"

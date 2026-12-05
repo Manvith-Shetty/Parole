@@ -3,12 +3,10 @@ pragma solidity ^0.8.20;
 
 import "../src/MandateRegistrar.sol";
 
-/// @notice Minimal cheatcode surface (no forge-std dependency).
 interface Vm {
     function warp(uint256) external;
 }
 
-/// @notice Shared assertions (no forge-std dependency).
 contract MandateAsserts {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -25,13 +23,10 @@ contract MandateAsserts {
     }
 }
 
-/// @notice Test double for IENSRegistry: scriptable expiry/resolver/status,
-/// records the roleBitmap every register() call so tests can assert the
-/// non-transferable bitmap.
 contract StubRegistry {
     mapping(uint256 => uint64) public expiries;
     mapping(string => address) public resolvers;
-    mapping(uint256 => uint8) public statuses; // default 0 = AVAILABLE
+    mapping(uint256 => uint8) public statuses;
     uint256 public lastRoleBitmap;
     uint256 public nextTokenId = 1;
 
@@ -72,7 +67,6 @@ contract StubRegistry {
     }
 }
 
-/// @notice Test double for IENSResolver: scriptable text records.
 contract StubResolver {
     mapping(bytes32 => mapping(string => string)) private records;
 
@@ -140,11 +134,9 @@ contract MandateRegistrarTest is MandateAsserts {
             address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days
         );
         uint256 bitmap = reg.lastRoleBitmap();
-        // ROLE_CAN_TRANSFER_ADMIN would be bit (1<<28)<<128 -- must be absent.
         assertEq(bitmap & ((uint256(1) << 28) << 128), 0);
-        // Hierarchy wiring + resolver mgmt must be present.
-        assertTrue(bitmap & (uint256(1) << 20) != 0); // SET_SUBREGISTRY
-        assertTrue(bitmap & (uint256(1) << 24) != 0); // SET_RESOLVER
+        assertTrue(bitmap & (uint256(1) << 20) != 0);
+        assertTrue(bitmap & (uint256(1) << 24) != 0);
     }
 
     function testRevertWhenBudgetExceedsParent() public {
@@ -188,7 +180,6 @@ contract MandateRegistrarTest is MandateAsserts {
     }
 
     function testRevertWhenParentBudgetUnset() public {
-        // Parent bound + live, but no budget text seeded -> empty record must fail closed.
         parentReg.setExpiry(uint256(keccak256(bytes("agent"))), NOW + 60 days);
         parentReg.setResolverFor("agent", address(parentResolver));
         registrar.bindParent(address(parentReg), "agent", PARENT_NODE);
@@ -214,7 +205,6 @@ contract MandateRegistrarTest is MandateAsserts {
 
     function testEqualBudgetAndEqualExpiryAreAllowed() public {
         _bindParent(50_000, NOW + 60 days);
-        // Boundary is inclusive: child == parent is a strict subset.
         registrar.registerChild(
             address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 50_000, NOW + 60 days
         );

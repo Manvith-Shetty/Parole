@@ -161,7 +161,6 @@ export function Overview() {
   )
 }
 
-/** Approved and denied payments, each with the rule that decided it. */
 function DecisionList({ events, onSelect }: { events: ActivityEvent[]; onSelect: (e: ActivityEvent) => void }) {
   return (
     <ul>

@@ -5,8 +5,6 @@ import { cx } from '../../lib/utils'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 type Size = 'sm' | 'md'
 
-// Hover is an overlay whose opacity animates (`wash`), press is a spring
-// scale (`press`). No colour property is ever transitioned.
 const VARIANTS: Record<Variant, string> = {
   primary:
     'bg-authority text-[#04120d] font-semibold border border-transparent shadow-[var(--shadow-glow-authority)] after:bg-white/20!',

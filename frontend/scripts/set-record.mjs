@@ -1,21 +1,3 @@
-// Sets one policy record (an ENS text record) on a live agent, signed by the
-// account that owns the tree's resolvers (the deployer).
-//
-//   DEPLOYER_KEY=0x... node scripts/set-record.mjs <agent> <key> <value>
-//   node scripts/set-record.mjs <agent> <key> <value> --dry-run   # no key: simulate as the deployer
-//
-//   # let root and agent.root buy compute (sub.agent.root stays inference-only)
-//   DEPLOYER_KEY=0x... node scripts/set-record.mjs root allowedServices inference,compute
-//   DEPLOYER_KEY=0x... node scripts/set-record.mjs agent.root allowedServices inference,compute
-//
-// Finds the agent's resolver by walking the registries from the top one,
-// simulates the write first, then sends it and waits for the receipt.
-//
-// Reads the same frontend .env as the dashboard (VITE_SEPOLIA_RPC_URL,
-// VITE_ENS_TOP_REGISTRY, VITE_ENS_CHAIN_ID, VITE_DEPLOYER_ADDRESS), so one file
-// points both at a deployment. SEPOLIA_RPC_URL / ENS_TOP_REGISTRY in the shell
-// still win.
-
 import { createPublicClient, createWalletClient, defineChain, http, namehash, parseAbi, getAddress } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { mainnet, sepolia } from 'viem/chains'
@@ -23,13 +5,11 @@ import { mainnet, sepolia } from 'viem/chains'
 try {
   process.loadEnvFile(new URL('../.env', import.meta.url))
 } catch {
-  // no .env: defaults below
 }
 const env = (key, fallback) => (process.env[key] || '').trim() || fallback
 
 const KEYS = ['budget', 'maxPerCall', 'ratePerMinute', 'allowedServices', 'allowedAssets']
 
-/** The account that owns the tree's resolvers; a dry run simulates as it. */
 const DEPLOYER = env('VITE_DEPLOYER_ADDRESS', '0x06de353ddb9c102cda81edc8a535b88dfd1f7c08')
 const dryRun = process.argv.includes('--dry-run')
 const [name, key, value] = process.argv.slice(2).filter((a) => a !== '--dry-run')
@@ -73,7 +53,6 @@ const resolverAbi = parseAbi([
 const client = createPublicClient({ chain, transport: http(rpc) })
 const account = dryRun ? { address: getAddress(DEPLOYER) } : privateKeyToAccount(pk.startsWith('0x') ? pk : `0x${pk}`)
 
-// Walk down: the top registry holds the last label; each subregistry the next.
 const labels = name.split('.')
 let registry = top
 for (let i = labels.length - 1; i > 0; i--) {

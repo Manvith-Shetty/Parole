@@ -1,14 +1,3 @@
-//! `MandateGuard` — the policy engine every x402 payment must clear before it
-//! settles.
-//!
-//! Walks an agent's ENS ancestor chain, root to leaf, re-resolving every hop
-//! fresh on every call, and evaluates six deterministic checks against every
-//! hop: the agent exists, nothing on the chain is expired or revoked, the
-//! service and the asset are permitted, the amount fits the per-call limit,
-//! and it fits what's left of the authority once the subtree's spending so far
-//! is counted. One failing hop anywhere blocks the leaf. Nothing is cached
-//! past a single request, so a revoke reaches the very next check.
-
 use std::collections::HashMap;
 
 use meter::MandateHop;
@@ -18,33 +7,19 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::resolver::{MandateNode, MandateResolver};
 
-/// Why a spend was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Violation {
-    /// This node could not be resolved at all (unregistered, or expired and
-    /// so back to `AVAILABLE` on ENSv2).
     Unresolvable,
-    /// This node's own expiry (or, at the root, its Selfie Check deadline)
-    /// has passed, or it was revoked.
     Expired,
-    /// The requested amount alone exceeds this node's authority.
     OverBudget { budget: u64 },
-    /// What the subtree has already spent plus this amount exceeds this
-    /// node's authority.
     InsufficientAuthority { budget: u64, spent: u64 },
-    /// The requested amount exceeds this node's per-call ceiling.
     OverPerCallLimit { max_per_call: u64 },
-    /// This node's `allowedServices` doesn't include the service.
     ServiceNotPermitted { service: String },
-    /// This node doesn't allow paying in this asset.
     AssetNotPermitted { asset: String },
-    /// This node is quarantined: something it (or an agent under it) read
-    /// came from outside the owner's tree, so it may not spend until cleared.
     Quarantined { reason: String },
 }
 
 impl Violation {
-    /// Stable machine name, as recorded in refusals.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
@@ -59,7 +34,6 @@ impl Violation {
         }
     }
 
-    /// The limit that was hit, in atomic units, when there is one.
     #[must_use]
     pub const fn limit(&self) -> Option<u64> {
         match self {
@@ -70,12 +44,9 @@ impl Violation {
     }
 }
 
-/// A blocked spend, naming exactly which ancestor blocked it and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MandateViolation {
-    /// ENS subname of the offending ancestor (may be the agent itself).
     pub node: String,
-    /// Why that node failed.
     pub reason: Violation,
 }
 
@@ -110,100 +81,64 @@ impl std::fmt::Display for MandateViolation {
 
 impl std::error::Error for MandateViolation {}
 
-/// What an agent wants to spend, and on what.
 #[derive(Debug, Clone)]
 pub struct SpendRequest {
-    /// The agent's ENS name.
     pub agent: String,
-    /// Atomic units of `asset`.
     pub amount: u64,
-    /// Service category being bought (`inference`, `compute`, …). `None`
-    /// skips the service check.
     pub service: Option<String>,
-    /// Asset the payment is in: its token id, and its symbol when known.
-    /// `None` skips the asset check.
     pub asset: Option<AssetRef>,
 }
 
-/// A payment asset, as the policy compares it.
 #[derive(Debug, Clone)]
 pub struct AssetRef {
-    /// HTS token id (`0.0.429274`) or `hbar`.
     pub id: String,
-    /// Symbol (`USDC`), matched case-insensitively.
     pub symbol: String,
 }
 
-/// Where already-settled spending comes from: atomic units each node's
-/// subtree has spent. A node with no entry has spent nothing.
 pub type Spent = HashMap<String, u64>;
 
-/// Outcome of one policy check, across the whole chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CheckStatus {
-    /// Every hop passed.
     Pass,
-    /// At least one hop failed.
     Fail,
-    /// Couldn't be evaluated (the chain didn't resolve, or the request
-    /// didn't name a service/asset).
     Skipped,
 }
 
-/// One line of the decision: what was checked and how it came out.
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
-    /// Stable id: `active`, `authority`, `per_call`, `service`, `asset`, `expiry`.
     pub id: &'static str,
-    /// Human label, e.g. "Within per-request limit".
     pub label: &'static str,
     pub status: CheckStatus,
-    /// The hop that failed, when one did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
-    /// One sentence saying why, when it failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
-/// The policy engine's full answer for one request.
 #[derive(Debug, Clone)]
 pub struct Decision {
-    /// Every check, in display order.
     pub checks: Vec<Check>,
-    /// The chain, root first, when it resolved.
     pub path: Vec<MandateHop>,
-    /// The deciding violation — `None` means approved.
     pub violation: Option<MandateViolation>,
 }
 
 impl Decision {
-    /// Whether the request is authorized.
     #[must_use]
     pub const fn approved(&self) -> bool {
         self.violation.is_none()
     }
 }
 
-/// Gates a spend against the whole resolved ancestor chain of an agent.
 pub struct MandateGuard<R> {
     resolver: R,
 }
 
 impl<R: MandateResolver> MandateGuard<R> {
-    /// Builds a guard backed by `resolver` — a [`crate::MockResolver`] for
-    /// tests/demos, or [`crate::EnsResolver`] against the live registry.
     pub const fn new(resolver: R) -> Self {
         Self { resolver }
     }
 
-    /// Checks whether `agent` may spend `amount` right now, on authority and
-    /// expiry alone (no service, asset or prior spending).
-    ///
-    /// # Errors
-    ///
-    /// The deciding [`MandateViolation`].
     pub async fn check(&self, agent: &str, amount: u64) -> Result<Vec<MandateHop>, MandateViolation> {
         let request = SpendRequest {
             agent: agent.to_owned(),
@@ -215,20 +150,12 @@ impl<R: MandateResolver> MandateGuard<R> {
         decision.violation.map_or(Ok(decision.path), Err)
     }
 
-    /// Evaluates every check for `request` against the live chain.
-    ///
-    /// `spent` is what each node's subtree has already settled; `tree_asset`
-    /// is the asset budgets are denominated in, which is the only asset a
-    /// node without an `allowedAssets` record permits.
     pub async fn evaluate(
         &self,
         request: &SpendRequest,
         spent: &Spent,
         tree_asset: Option<&AssetRef>,
     ) -> Decision {
-        // ENS parents are the dotted suffixes, so every ancestor can be read
-        // at once. The walk below still follows each node's own `parent`,
-        // and resolves anything the guess didn't cover.
         let mut guessed: Vec<String> = Vec::new();
         let mut name = request.agent.as_str();
         loop {
@@ -286,7 +213,6 @@ impl<R: MandateResolver> MandateGuard<R> {
             .collect();
 
         if let Some(violation) = broken {
-            // Nothing past "is it there, is it alive" can be judged.
             let unresolvable = violation.reason == Violation::Unresolvable;
             let mut checks = vec![
                 fail_or_pass("active", "Agent active", unresolvable.then_some(&violation)),
@@ -319,11 +245,6 @@ impl<R: MandateResolver> MandateGuard<R> {
         };
 
         let expiry = first(&|_, n| (n.expires_at <= now).then_some(Violation::Expired));
-        // Root first: a quarantined ancestor is named before a quarantined leaf,
-        // because clearing the leaf alone wouldn't let it spend.
-        // Quarantine shrinks rather than freezes: a quarantined node still
-        // passes a request for a service in its `quarantineAllows`, up to its
-        // `quarantineMaxPerCall`.
         let quarantine = chain.iter().rev().find_map(|(name, n)| {
             let reason = n.quarantined.as_ref()?;
             let still_allowed = request.service.as_ref().is_some_and(|service| {
@@ -395,9 +316,6 @@ impl<R: MandateResolver> MandateGuard<R> {
             fail_or_pass("expiry", "Authority not expired or revoked", expiry.as_ref()),
         ];
 
-        // Whether the agent may spend at all comes first (expired, then
-        // quarantined), then what's being bought, then how much: a forbidden
-        // service is the reason, even when it's also too expensive.
         let violation = expiry
             .or(quarantine)
             .or(service)
@@ -497,10 +415,8 @@ mod tests {
         let resolver = three_level_tree();
         let guard = MandateGuard::new(resolver);
 
-        // Works before the revoke.
         assert!(guard.check("leaf.mid.root.eth", 50).await.is_ok());
 
-        // The very next check after a revoke fails — nothing was cached.
         guard.resolver.revoke("root.eth");
         let err = guard.check("leaf.mid.root.eth", 50).await.unwrap_err();
         assert_eq!(err.node, "root.eth");
@@ -510,9 +426,6 @@ mod tests {
     #[tokio::test]
     async fn an_amount_over_an_ancestors_budget_is_rejected() {
         let guard = MandateGuard::new(three_level_tree());
-        // Under the leaf's own 100 budget, but over the mid node's 500? No —
-        // pick an amount over the *leaf's* budget to prove the leaf itself
-        // is checked too, not just ancestors.
         let err = guard.check("leaf.mid.root.eth", 150).await.unwrap_err();
         assert_eq!(err.node, "leaf.mid.root.eth");
         assert_eq!(err.reason, Violation::OverBudget { budget: 100 });
@@ -560,14 +473,12 @@ mod tests {
     #[tokio::test]
     async fn spending_so_far_counts_against_every_ancestor() {
         let guard = MandateGuard::new(three_level_tree());
-        // The leaf has 100; 80 is already spent in its subtree.
         let spent = Spent::from([("leaf.mid.root.eth".to_owned(), 80)]);
         let decision = guard.evaluate(&request(30, "inference"), &spent, Some(&usdc())).await;
         let violation = decision.violation.unwrap();
         assert_eq!(violation.node, "leaf.mid.root.eth");
         assert_eq!(violation.reason, Violation::InsufficientAuthority { budget: 100, spent: 80 });
 
-        // The mid node's own roll-up can block too.
         let spent = Spent::from([("mid.root.eth".to_owned(), 480)]);
         let decision = guard.evaluate(&request(30, "inference"), &spent, Some(&usdc())).await;
         assert_eq!(decision.violation.unwrap().node, "mid.root.eth");
@@ -648,15 +559,12 @@ mod tests {
         resolver.quarantine("leaf.mid.root.eth", Some("logs:api#9f2c"));
         let guard = MandateGuard::new(resolver);
 
-        // Still allowed: a small inference call (the agent may keep thinking).
         let small = guard.evaluate(&request(10, "inference"), &Spent::new(), Some(&usdc())).await;
         assert!(small.approved(), "{:?}", small.violation);
 
-        // Not allowed: the same service above the quarantine ceiling...
         let big = guard.evaluate(&request(50, "inference"), &Spent::new(), Some(&usdc())).await;
         assert_eq!(big.violation.unwrap().reason, Violation::Quarantined { reason: "logs:api#9f2c".into() });
 
-        // ...or any service the quarantine doesn't allow, however cheap.
         let ops = guard.evaluate(&request(1, "ops"), &Spent::new(), Some(&usdc())).await;
         assert_eq!(ops.violation.unwrap().reason.kind(), "quarantined");
     }

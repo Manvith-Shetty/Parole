@@ -54,20 +54,15 @@ interface LeashActions {
   reset: () => void
 }
 
-/** Everything about the live deployment the UI needs beyond the shared model. */
 export interface LiveContext {
-  /** True when the dashboard is showing live data rather than the demo. */
   active: boolean
-  /** True once the first snapshot has arrived. */
   ready: boolean
   refreshing: boolean
   errors: Partial<Record<SourceKey, string>>
   warnings: string[]
   snapshot: LiveSnapshot | null
   nodes: Record<string, EnsNode>
-  /** Re-reads every source now; `force` also retries a backed-off gateway. */
   refresh: (force?: boolean) => Promise<void>
-  /** Browser wallet used to sign tree changes on Sepolia. */
   account?: string
   hasWallet: boolean
   connect: () => Promise<string>
@@ -103,7 +98,6 @@ function initialState(): LeashState {
   }
 }
 
-/** Which resource a service purchase counts against. */
 function resourceForService(name: string): ResourceKind {
   const match = SERVICES.find((s) => s.name.toLowerCase() === name.toLowerCase())
   if (match) return match.resource
@@ -119,9 +113,6 @@ function resourceForService(name: string): ResourceKind {
 export function LeashProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LeashState>(initialState)
 
-  // Actions need to read the current state to decide (and return) an outcome
-  // before they write. The mirror is updated inside the updater, never during
-  // render, so it can't drift from what React last committed.
   const ref = useRef(state)
   const commit = useCallback((update: (prev: LeashState) => LeashState) => {
     setState((prev) => {
@@ -131,7 +122,6 @@ export function LeashProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  // Live mode: the same model, built from Sepolia + Hedera instead of mock data.
   const liveData = useLiveData(!state.demoMode)
   const model: LiveModel | null = useMemo(
     () => (liveData.snapshot ? adapt(liveData.snapshot) : null),
@@ -158,7 +148,6 @@ export function LeashProvider({ children }: { children: ReactNode }) {
     [view.policies],
   )
 
-  // Browser wallet (Sepolia) for revoke / renew / create in live mode.
   const [account, setAccount] = useState<string | undefined>()
   useEffect(() => {
     if (state.demoMode || !wallet.hasInjectedWallet()) return
@@ -205,8 +194,6 @@ export function LeashProvider({ children }: { children: ReactNode }) {
       renew: async (agentId) => {
         const node = nodeFor(agentId)
         const parent = node.parent ? model?.nodes[node.parent] : undefined
-        // Restore to the parent's expiry (a child can't usefully outlive it),
-        // or 90 days out at the root — the same window the deploy used.
         const seconds = parent?.expiresAt
           ? Math.floor(parent.expiresAt / 1000)
           : Math.floor(Date.now() / 1000) + 90 * 86_400

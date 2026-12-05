@@ -1,9 +1,3 @@
-/**
- * Talks to the agent runner — the Rust buyer behind an HTTP endpoint — so the
- * dashboard can start a real x402 purchase and follow it step by step. The
- * runner holds the shared Hedera wallet; the browser never sees a key.
- */
-
 import { config } from '../config'
 import type { PolicyDecision } from '../gateway/types'
 
@@ -118,13 +112,11 @@ export interface RunnerInfo {
   max_atomic: number
   max_output_tokens: number
   requires_token: boolean
-  /** Model that turns compute tasks into jobs, when the runner has an HF token. */
   planner?: string | null
 }
 
 export interface ProviderEntry {
   base_url: string
-  /** `hcs` when it announced itself on the topic, `configured` otherwise. */
   source?: 'hcs' | 'configured'
   manifest?: {
     category?: string
@@ -147,9 +139,7 @@ export interface ProviderEntry {
 export interface RunRequest {
   agent: string
   service?: string
-  /** Compute: an explicit job, or `extend` to add time to a resource. */
   job?: JobSpec
-  /** Only shop at this provider (base URL). */
   provider?: string
   prompt?: string
   max_output_tokens?: number
@@ -170,7 +160,6 @@ async function failure(response: Response): Promise<Error> {
     const body = JSON.parse(text) as { error?: string }
     if (body.error) return new Error(body.error)
   } catch {
-    // not JSON — fall through
   }
   if (response.status === 502 || response.status === 504 || response.status === 500) {
     return new Error("The agent runner isn't answering. Start it with `cargo run -p agent --bin agent-runner`.")
@@ -190,14 +179,12 @@ export interface ProviderResources {
   resources: ComputeResource[] | null
 }
 
-/** Containers every discovered compute provider is running. */
 export async function getResources(signal?: AbortSignal): Promise<ProviderResources[]> {
   const response = await fetch(url('/v1/resources'), { headers: headers(), signal })
   if (!response.ok) throw await failure(response)
   return ((await response.json()) as { providers: ProviderResources[] }).providers
 }
 
-/** The owner's kill switch for one container. */
 export async function stopResource(baseUrl: string, id: string): Promise<void> {
   const response = await fetch(url('/v1/resources/stop'), {
     method: 'POST',
@@ -207,17 +194,12 @@ export async function stopResource(baseUrl: string, id: string): Promise<void> {
   if (!response.ok) throw await failure(response)
 }
 
-/** Every provider the runner shops across, with its manifest when it answered. */
 export async function getProviders(signal?: AbortSignal): Promise<ProviderEntry[]> {
   const response = await fetch(url('/v1/providers'), { headers: headers(), signal })
   if (!response.ok) throw await failure(response)
   return ((await response.json()) as { providers: ProviderEntry[] }).providers
 }
 
-/**
- * Starts one purchase and calls `onStep` for every step the runner reports,
- * in order. Resolves once the runner says it's done.
- */
 export async function runAgent(
   request: RunRequest,
   onStep: (step: RunStep) => void,
@@ -237,7 +219,6 @@ export async function runAgent(
     const { value, done } = await reader.read()
     if (done) break
     buffer += value
-    // Server-sent events are separated by a blank line; keep any partial tail.
     const frames = buffer.split(/\r?\n\r?\n/)
     buffer = frames.pop() ?? ''
     for (const frame of frames) {
@@ -250,18 +231,15 @@ export async function runAgent(
       try {
         onStep(JSON.parse(data) as RunStep)
       } catch {
-        // A malformed frame is skipped rather than ending the run.
       }
     }
   }
 }
 
-/** Atomic units → a plain number of the asset (USDC has 6 decimals). */
 export function fromAtomic(amount: number, asset: AssetInfo): number {
   return amount / 10 ** asset.decimals
 }
 
-/** Pulls the price, payee and scheme out of an x402 `402` body, whatever its version. */
 export function readRequirements(requirements: unknown): {
   scheme?: string
   network?: string

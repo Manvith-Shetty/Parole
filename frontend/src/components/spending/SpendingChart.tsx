@@ -2,11 +2,6 @@ import { useId, useMemo, useState } from 'react'
 import type { DayPoint } from '../../lib/selectors'
 import { cx, formatDay, money } from '../../lib/utils'
 
-/**
- * Daily settled spend. Drawn by hand rather than with a chart library so the
- * grid, the ticks and the hover read-out sit on the same type scale as the
- * rest of the console.
- */
 export function SpendingChart({
   points,
   height = 220,
@@ -26,7 +21,6 @@ export function SpendingChart({
   const width = 720
 
   const { max, ticks } = useMemo(() => {
-    // Scale to the data: live spend is fractions of a cent.
     const peak = Math.max(0, ...points.map((p) => p.total)) || 1
     const step = niceStep(peak / 3)
     const top = Math.ceil(peak / step) * step
@@ -157,7 +151,6 @@ function niceStep(raw: number): number {
   return step * magnitude
 }
 
-/** Tiny inline trend line for KPI tiles. */
 export function Sparkline({ points, tone = '#35e0ae' }: { points: DayPoint[]; tone?: string }) {
   const max = Math.max(0, ...points.map((p) => p.total)) || 1
   const d = points
