@@ -23,6 +23,7 @@ dependencies = [
  "common",
  "dotenvy",
  "hedera",
+ "mandate",
  "meter",
  "r402-client",
  "r402-hedera",

@@ -19,6 +19,7 @@ path = "src/bin/agent_runner/main.rs"
 [dependencies]
 common = { workspace = true }
 meter = { workspace = true }
+mandate = { workspace = true }
 
 r402-client = { workspace = true }
 r402-http = { workspace = true }

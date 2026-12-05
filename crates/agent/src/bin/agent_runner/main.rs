@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod autopilot;
+mod taint;
 
 use agent::client::{Challenge, Client, Offer, PurchaseOutcome, Settlement, Wallet, hashscan_tx};
 use anyhow::{Context, Result};
@@ -80,6 +81,8 @@ struct Runner {
     /// The three agents keeping the ops stack alive, and what they've done.
     autopilot: autopilot::Config,
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
+    /// Quarantines agents that read untrusted text (`QUARANTINE_MODE`).
+    watcher: taint::Watcher,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +146,7 @@ async fn main() -> Result<()> {
         busy: Arc::new(Mutex::new(None)),
         autopilot: autopilot::Config::from_env(),
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
+        watcher: taint::Watcher::from_env()?,
     });
     autopilot::spawn_watcher(Arc::clone(&runner));
     if let Some(planner) = runner.planner.clone() {
@@ -220,6 +224,7 @@ async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
         "max_output_tokens": runner.max_output_tokens,
         "requires_token": runner.token.is_some(),
         "planner": runner.planner.as_ref().map(|p| p.current()),
+        "quarantine": runner.watcher.mode(),
     }))
 }
 
