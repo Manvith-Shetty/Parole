@@ -230,6 +230,23 @@ contract LeashAccountTest {
         _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "read untrusted post 0xabc");
     }
 
+    function testQuarantineShrinksInsteadOfFreezing() public {
+        r3.setText(subNode, "quarantined", "news:0x5f3e");
+        r3.setText(subNode, "quarantineAllows", "swap");
+        r3.setText(subNode, "quarantineMaxPerCall", "5000000");
+        // A small trade still goes through while quarantined...
+        _buyWeth(account, AGENT, 5_000_000);
+        // ...the size the injected post asked for doesn't.
+        _expectRefused(account, AGENT, 25_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "news:0x5f3e");
+    }
+
+    function testQuarantineWithoutSwapAllowedFreezes() public {
+        r3.setText(subNode, "quarantined", "logs:api");
+        r3.setText(subNode, "quarantineAllows", "inference");
+        r3.setText(subNode, "quarantineMaxPerCall", "5000000");
+        _expectRefused(account, AGENT, 1_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "logs:api");
+    }
+
     function testQuarantineClearedWithZero() public {
         r3.setText(subNode, "quarantined", "0");
         _buyWeth(account, AGENT, 10_000_000);

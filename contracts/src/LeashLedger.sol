@@ -22,7 +22,8 @@ interface ILeashResolver {
 ///
 ///   - the name is registered and not expired (a revoked or lapsed parent
 ///     blocks the whole subtree)
-///   - it is not quarantined (`quarantined` text record empty or "0")
+///   - it is not quarantined (`quarantined` text record empty or "0"), or,
+///     while it is, the trade fits `quarantineAllows` / `quarantineMaxPerCall`
 ///   - `swap` is listed in `allowedServices`
 ///   - both tokens are listed in `allowedAssets` (no record: budget asset only)
 ///   - the cost is within `swapMaxPerCall`
@@ -183,8 +184,15 @@ contract LeashLedger {
         view
         returns (Reason, string memory)
     {
+        // Quarantine shrinks the mandate instead of zeroing it: while the
+        // record is set, only services in `quarantineAllows` pass, and only up
+        // to `quarantineMaxPerCall`. Either record missing means fully frozen.
         string memory q = resolver.text(node, "quarantined");
-        if (bytes(q).length != 0 && !_eq(q, "0")) return (Reason.Quarantined, q);
+        if (bytes(q).length != 0 && !_eq(q, "0")) {
+            if (!_csvContains(resolver.text(node, "quarantineAllows"), SERVICE)) return (Reason.Quarantined, q);
+            (bool okQ, uint256 qMax) = _parseUint(resolver.text(node, "quarantineMaxPerCall"));
+            if (!okQ || amount > qMax) return (Reason.Quarantined, q);
+        }
 
         if (!_csvContains(resolver.text(node, "allowedServices"), SERVICE)) {
             return (Reason.ServiceNotAllowed, "swap not in allowedServices");
