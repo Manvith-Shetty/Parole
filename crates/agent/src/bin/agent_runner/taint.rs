@@ -58,12 +58,14 @@ impl Watcher {
             "" | "off" => Ok(Self::Off),
             "mock" => Ok(Self::Mock { http: reqwest::Client::new() }),
             "ens" => {
-                let rpc: String = get_from_env_unsafe("SEPOLIA_RPC_URL").map_err(anyhow::Error::msg)?;
+                let rpc: String = get_from_env_unsafe("ETH_RPC_URL")
+                    .or_else(|_| get_from_env_unsafe("SEPOLIA_RPC_URL"))
+                    .map_err(anyhow::Error::msg)?;
                 let registry: String =
                     get_from_env_unsafe("MANDATE_REGISTRY_ADDRESS").map_err(anyhow::Error::msg)?;
                 let key: String = get_from_env_unsafe("WATCHER_KEY").map_err(anyhow::Error::msg)?;
                 let quarantiner = mandate::EnsQuarantiner::new(rpc.parse()?, registry.parse()?, &key)?;
-                tracing::info!(watcher = %quarantiner.watcher(), "quarantines go to ENS on Sepolia");
+                tracing::info!(watcher = %quarantiner.watcher(), "quarantines go to ENS");
                 Ok(Self::Ens(quarantiner))
             }
             other => anyhow::bail!("QUARANTINE_MODE {other:?}: use off, mock or ens"),

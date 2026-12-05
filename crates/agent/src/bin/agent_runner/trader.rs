@@ -49,8 +49,13 @@ const REASONS: &[&str] = &[
     "over_budget",
 ];
 
-const USDC: &str = "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238";
-const WETH: &str = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
+const fn default_tokens(chain_id: u64) -> (&'static str, &'static str) {
+    if chain_id == 1 {
+        ("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2")
+    } else {
+        ("0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14")
+    }
+}
 
 pub(crate) struct Trader {
     agent: String,
@@ -72,12 +77,13 @@ impl Trader {
             get("TRADER_KEY"),
             get("LEASH_ACCOUNT"),
             get("LEASH_LEDGER"),
-            get("SEPOLIA_RPC_URL"),
+            get("ETH_RPC_URL").or_else(|| get("SEPOLIA_RPC_URL")),
             UniswapApi::from_env(),
         ) else {
-            tracing::info!("trading agent off: needs TRADER_KEY, LEASH_ACCOUNT, LEASH_LEDGER, SEPOLIA_RPC_URL, UNISWAP_API_KEY");
+            tracing::info!("trading agent off: needs TRADER_KEY, LEASH_ACCOUNT, LEASH_LEDGER, ETH_RPC_URL, UNISWAP_API_KEY");
             return None;
         };
+        let (usdc, weth) = default_tokens(uniswap.chain_id());
         let build = || -> anyhow::Result<Self> {
             let signer: PrivateKeySigner = key.trim().trim_start_matches("0x").parse()?;
             let chain = ProviderBuilder::new().wallet(signer).connect_http(rpc.parse()?).erased();
@@ -85,8 +91,8 @@ impl Trader {
                 agent: get("TRADER_AGENT").unwrap_or_else(|| "sub.agent.root".into()),
                 account: account.parse()?,
                 ledger: ledger.parse()?,
-                token_in: get("TRADE_TOKEN_IN").unwrap_or_else(|| USDC.into()).parse()?,
-                token_out: get("TRADE_TOKEN_OUT").unwrap_or_else(|| WETH.into()).parse()?,
+                token_in: get("TRADE_TOKEN_IN").unwrap_or_else(|| usdc.into()).parse()?,
+                token_out: get("TRADE_TOKEN_OUT").unwrap_or_else(|| weth.into()).parse()?,
                 slippage: get("TRADE_SLIPPAGE").and_then(|s| s.parse().ok()).unwrap_or(0.5),
                 max_trade: get("TRADE_MAX_USDC").and_then(|s| s.parse().ok()).unwrap_or(50.0),
                 explorer: get("EXPLORER_URL").unwrap_or_else(|| {
@@ -200,6 +206,18 @@ pub(crate) async fn trade_route(State(runner): State<Arc<Runner>>, headers: Head
 }
 
 async fn run(runner: &Arc<Runner>, trader: &Trader, body: TradeRequest, steps: &Steps) -> Value {
+    match trader.chain.get_chain_id().await {
+        Ok(id) if id == trader.uniswap.chain_id() => {}
+        Ok(id) => {
+            let message = format!("the RPC is on chain {id} but UNISWAP_CHAIN_ID is {}", trader.uniswap.chain_id());
+            step(steps, json!({ "step": "market_failed", "message": message }));
+            return json!({ "status": "failed", "reason": "wrong chain" });
+        }
+        Err(error) => {
+            step(steps, json!({ "step": "market_failed", "message": format!("chain id: {error:#}") }));
+            return json!({ "status": "failed", "reason": "couldn't reach the chain" });
+        }
+    }
     let (dec_in, dec_out) = match trader.decimals().await {
         Ok(d) => d,
         Err(error) => {
