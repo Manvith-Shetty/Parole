@@ -171,6 +171,9 @@ mod tests {
             max_per_call: 1_000,
             expires_at: OffsetDateTime::now_utc() + Duration::days(1),
             parent: None,
+            quarantined: None,
+            quarantine_allows: Vec::new(),
+            quarantine_max_per_call: 0,
         }
     }
 

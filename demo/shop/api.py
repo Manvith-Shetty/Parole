@@ -9,6 +9,7 @@ import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 REDIS = (os.environ.get("REDIS_HOST", "cache"), 6379)
 
@@ -44,6 +45,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             if self.path == "/visits":
                 return self.reply(200, {"visits": int(redis("INCR", "visits"))})
+            # Like most services, unknown routes are logged, decoded. Anyone
+            # who can send a request can therefore put text in these logs.
+            log(f"WARN no route for GET {unquote(self.path)}")
             return self.reply(404, {"error": "not found"})
         except (OSError, RuntimeError) as error:
             log(f"ERROR cache unreachable at {REDIS[0]}:{REDIS[1]}: {error}")

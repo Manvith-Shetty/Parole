@@ -479,6 +479,12 @@ pub struct SeedMandateRequest {
     pub expires_in_secs: i64,
     /// Parent subname, or omit/null to make this the root.
     pub parent: Option<String>,
+    /// Services still allowed while quarantined (empty: frozen).
+    #[serde(default)]
+    pub quarantine_allows: Vec<String>,
+    /// Per-call ceiling while quarantined (0: frozen).
+    #[serde(default)]
+    pub quarantine_max_per_call: u64,
 }
 
 /// `POST /v1/mandate/seed` — mock-mode only. Registers or replaces a node in
@@ -515,6 +521,9 @@ pub async fn mandate_seed(
             max_per_call,
             expires_at,
             parent: body.parent,
+            quarantined: None,
+            quarantine_allows: body.quarantine_allows,
+            quarantine_max_per_call: body.quarantine_max_per_call,
         },
     );
     Json(serde_json::json!({ "seeded": body.name })).into_response()
@@ -542,4 +551,32 @@ pub async fn mandate_revoke(
     };
     mock.revoke(&body.name);
     Json(serde_json::json!({ "revoked": body.name })).into_response()
+}
+
+/// Body of `POST /v1/mandate/quarantine`.
+#[derive(Debug, Deserialize)]
+pub struct QuarantineMandateRequest {
+    /// ENS subname to quarantine or clear.
+    pub name: String,
+    /// Where the untrusted input came from. Omit, empty or `"0"` to clear.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `POST /v1/mandate/quarantine`, mock mode only. Does what writing the
+/// node's `quarantined` text record does on ENS: while set, nothing at or
+/// under the node can spend.
+pub async fn mandate_quarantine(
+    State(state): State<AppState>,
+    Json(body): Json<QuarantineMandateRequest>,
+) -> Response {
+    let Some(mock) = &state.mandate_mock else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "mandate demo endpoints require MANDATE_MODE=mock",
+        );
+    };
+    mock.quarantine(&body.name, body.reason.as_deref());
+    let reason = body.reason.as_deref().and_then(mandate::quarantine_reason);
+    Json(serde_json::json!({ "name": body.name, "quarantined": reason })).into_response()
 }

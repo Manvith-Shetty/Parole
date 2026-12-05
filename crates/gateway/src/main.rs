@@ -219,7 +219,8 @@ async fn main() -> Result<()> {
     if state.mandate_mock.is_some() {
         app = app
             .route("/v1/mandate/seed", post(routes::mandate_seed))
-            .route("/v1/mandate/revoke", post(routes::mandate_revoke));
+            .route("/v1/mandate/revoke", post(routes::mandate_revoke))
+            .route("/v1/mandate/quarantine", post(routes::mandate_quarantine));
     }
 
     let app = app.with_state(state);
