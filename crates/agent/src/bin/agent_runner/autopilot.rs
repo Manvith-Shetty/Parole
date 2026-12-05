@@ -523,20 +523,7 @@ async fn diagnose(
 }
 
 async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, reason: Option<&str>, because: &str) -> bool {
-    let providers: Vec<String> = if runner.watcher.mode() == "mock" {
-        discover(runner).await.into_iter().map(|d| d.base_url).collect()
-    } else {
-        Vec::new()
-    };
-    let mut result = runner.watcher.set(name, reason, &providers).await;
-    for wait in [1, 3] {
-        if result.is_ok() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(wait)).await;
-        result = runner.watcher.set(name, reason, &providers).await;
-    }
-    match result {
+    match taint::write(runner, name, reason, because).await {
         Ok(written) => {
             update(runner, id, |i| {
                 i.quarantined.retain(|n| n != name);

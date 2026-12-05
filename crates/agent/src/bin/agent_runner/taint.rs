@@ -1,8 +1,15 @@
 use std::fmt;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::Duration;
 
 use common::utils::get_from_env_unsafe;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
+
+use super::{Runner, discover};
+
+pub(crate) const QUARANTINE_KIND: &str = "leash.quarantine.v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Taint {
@@ -118,6 +125,76 @@ impl Watcher {
     }
 }
 
+pub(crate) async fn write(runner: &Arc<Runner>, name: &str, reason: Option<&str>, because: &str) -> anyhow::Result<Written> {
+    let providers: Vec<String> = if runner.watcher.mode() == "mock" {
+        discover(runner).await.into_iter().map(|d| d.base_url).collect()
+    } else {
+        Vec::new()
+    };
+    let mut result = runner.watcher.set(name, reason, &providers).await;
+    for wait in [1, 3] {
+        if result.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        result = runner.watcher.set(name, reason, &providers).await;
+    }
+    if let Ok(written) = &result {
+        announce(runner, audit_message(written, because, runner.watcher.mode()));
+    }
+    result
+}
+
+pub(crate) fn audit_message(written: &Written, because: &str, mode: &str) -> Value {
+    json!({
+        "kind": QUARANTINE_KIND,
+        "agent": written.name,
+        "quarantined": written.reason.is_some(),
+        "reason": written.reason,
+        "because": because,
+        "mode": mode,
+        "proof": written.proof,
+        "at": time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default(),
+    })
+}
+
+fn announce(runner: &Arc<Runner>, message: Value) {
+    let Some(topic) = runner.topic_id.as_deref().and_then(|t| hedera::TopicId::from_str(t).ok()) else {
+        return;
+    };
+    let client = if runner.hedera_network.contains("mainnet") {
+        hedera::Client::for_mainnet()
+    } else {
+        hedera::Client::for_testnet()
+    };
+    client.set_operator(runner.wallet.account_id, runner.wallet.private_key.clone());
+    let body = message.to_string();
+    tokio::spawn(async move {
+        let mut delay = Duration::from_millis(500);
+        for attempt in 1..=3 {
+            let sent = hedera::TopicMessageSubmitTransaction::new()
+                .topic_id(topic)
+                .message(body.clone())
+                .execute(&client)
+                .await;
+            let outcome = match sent {
+                Ok(response) => response.get_receipt(&client).await.map(|_| ()).map_err(|e| e.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            match outcome {
+                Ok(()) => return,
+                Err(error) if attempt == 3 => tracing::warn!(%error, "quarantine not recorded on HCS"),
+                Err(_) => {
+                    tokio::time::sleep(delay).await;
+                    delay *= 2;
+                }
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +204,18 @@ mod tests {
         assert_eq!(fingerprint("WARN no route"), fingerprint("WARN no route"));
         assert_ne!(fingerprint("WARN no route"), fingerprint("WARN no route!"));
         assert_eq!(fingerprint("").len(), 8);
+    }
+
+    #[test]
+    fn the_audit_message_says_who_and_why() {
+        let written = Written { name: "sub.agent.root".into(), reason: Some("logs:api#1234abcd".into()), proof: "0xabc".into() };
+        let m = audit_message(&written, "read untrusted logs", "ens");
+        assert_eq!(m["kind"], QUARANTINE_KIND);
+        assert_eq!(m["agent"], "sub.agent.root");
+        assert_eq!(m["quarantined"], true);
+        assert_eq!(m["reason"], "logs:api#1234abcd");
+        let cleared = Written { name: "sub.agent.root".into(), reason: None, proof: "0xdef".into() };
+        assert_eq!(audit_message(&cleared, "clean decision", "ens")["quarantined"], false);
     }
 
     #[test]

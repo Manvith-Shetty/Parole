@@ -32,6 +32,7 @@ const AUDIT_WAIT: Duration = Duration::from_secs(30);
 
 struct Runner {
     wallet: Wallet,
+    hedera_network: String,
     providers: Vec<String>,
     mirror_url: String,
     topic_id: Option<String>,
@@ -84,6 +85,7 @@ async fn main() -> Result<()> {
 
     let runner = Arc::new(Runner {
         wallet: Wallet::new(&account_id, &private_key)?,
+        hedera_network: get_from_env_unsafe::<String>("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into()),
         providers: providers
             .split(',')
             .map(|s| s.trim().trim_end_matches('/').to_owned())

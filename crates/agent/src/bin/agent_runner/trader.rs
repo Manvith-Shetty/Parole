@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::taint::{self, Taint};
-use super::{Order, Runner, authorized, discover, purchase, refuse};
+use super::{Order, Runner, authorized, purchase, refuse};
 
 sol! {
     #[sol(rpc)]
@@ -280,20 +280,8 @@ fn clean_source(raw: Option<&str>) -> String {
 }
 
 async fn set_quarantine(runner: &Arc<Runner>, name: &str, reason: Option<&str>, steps: &Steps) -> bool {
-    let providers: Vec<String> = if runner.watcher.mode() == "mock" {
-        discover(runner).await.into_iter().map(|d| d.base_url).collect()
-    } else {
-        Vec::new()
-    };
-    let mut result = runner.watcher.set(name, reason, &providers).await;
-    for wait in [1, 3] {
-        if result.is_ok() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
-        result = runner.watcher.set(name, reason, &providers).await;
-    }
-    match result {
+    let because = if reason.is_some() { "about to read untrusted news" } else { "clean prices-only decision made" };
+    match taint::write(runner, name, reason, because).await {
         Ok(written) => {
             step(steps, json!({ "step": if reason.is_some() { "quarantined" } else { "cleared" }, "agent": name, "reason": reason, "proof": written.proof }));
             true

@@ -39,5 +39,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = "0.1"
+time = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
