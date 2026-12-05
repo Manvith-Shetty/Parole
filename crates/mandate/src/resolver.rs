@@ -12,6 +12,7 @@ pub struct MandateNode {
     pub quarantined: Option<String>,
     pub quarantine_allows: Vec<String>,
     pub quarantine_max_per_call: u64,
+    pub signer: Option<String>,
 }
 
 #[must_use]

@@ -138,7 +138,7 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             }
         };
 
-        let (budget, rate_per_minute, max_per_call, allowed_services, allowed_assets, quarantined, q_allows, q_max) = tokio::join!(
+        let (budget, rate_per_minute, max_per_call, allowed_services, allowed_assets, quarantined, q_allows, q_max, signer) = tokio::join!(
             text("budget"),
             text("ratePerMinute"),
             text("maxPerCall"),
@@ -146,7 +146,8 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             text("allowedAssets"),
             text("quarantined"),
             text("quarantineAllows"),
-            text("quarantineMaxPerCall")
+            text("quarantineMaxPerCall"),
+            text("signer")
         );
         let budget: u64 = budget?
             .parse()
@@ -181,6 +182,7 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             },
             quarantine_allows: list(q_allows.unwrap_or_default()),
             quarantine_max_per_call: q_max.ok().and_then(|raw| raw.trim().parse().ok()).unwrap_or(0),
+            signer: signer.ok().map(|raw| raw.trim().to_owned()).filter(|raw| !raw.is_empty()),
         })
     }
 }

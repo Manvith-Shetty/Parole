@@ -19,6 +19,7 @@ pub enum Violation {
     AssetNotPermitted { asset: String },
     Quarantined { reason: String },
     OverRate { rate_per_minute: u64, used: u64 },
+    NotSigned { detail: String },
 }
 
 impl Violation {
@@ -35,6 +36,7 @@ impl Violation {
             Self::AssetNotPermitted { .. } => "asset_not_permitted",
             Self::Quarantined { .. } => "quarantined",
             Self::OverRate { .. } => "over_rate",
+            Self::NotSigned { .. } => "not_signed",
         }
     }
 
@@ -83,6 +85,7 @@ impl std::fmt::Display for MandateViolation {
             Violation::Quarantined { reason } => {
                 write!(f, "{node} is quarantined ({reason})")
             }
+            Violation::NotSigned { detail } => write!(f, "the request isn't signed by {node}'s key ({detail})"),
             Violation::OverRate { rate_per_minute, used } => write!(
                 f,
                 "request exceeds {node}'s rate of {rate_per_minute} per minute ({used} spent in the last minute)"
@@ -149,6 +152,10 @@ pub struct MandateGuard<R> {
 impl<R: MandateResolver> MandateGuard<R> {
     pub const fn new(resolver: R) -> Self {
         Self { resolver }
+    }
+
+    pub async fn signer_of(&self, agent: &str) -> Result<Option<String>, crate::MandateError> {
+        self.resolver.resolve(agent).await.map(|node| node.signer)
     }
 
     pub async fn check(&self, agent: &str, amount: u64) -> Result<Vec<MandateHop>, MandateViolation> {
@@ -419,6 +426,7 @@ mod tests {
             quarantined: None,
             quarantine_allows: Vec::new(),
             quarantine_max_per_call: 0,
+            signer: None,
         }
     }
 

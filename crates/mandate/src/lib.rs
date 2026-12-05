@@ -4,8 +4,10 @@ mod guard;
 mod mock;
 mod quarantine;
 mod resolver;
+mod signing;
 
 pub use quarantine::{EnsQuarantiner, QUARANTINE_KEY};
+pub use signing::{AgentKey, SIGNATURE_HEADER, agent_message, parse_agent_keys, recover_agent};
 
 pub use ens::{EnsResolver, from_env, http};
 pub use env::EnsEnv;
