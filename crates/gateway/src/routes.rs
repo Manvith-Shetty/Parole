@@ -344,6 +344,51 @@ pub async fn ops_scenarios(State(state): State<AppState>) -> Response {
     .into_response()
 }
 
+static ADMIN_TOKEN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+fn admin_token() -> Option<&'static str> {
+    ADMIN_TOKEN
+        .get_or_init(|| std::env::var("ADMIN_TOKEN").ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()))
+        .as_deref()
+}
+
+pub async fn admin_only(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    match admin_token() {
+        Some(token) => {
+            let given = request
+                .headers()
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "));
+            if given != Some(token) {
+                return error(StatusCode::UNAUTHORIZED, "this endpoint needs the gateway's admin token");
+            }
+        }
+        None if state.config.network.contains("mainnet") => {
+            return error(StatusCode::FORBIDDEN, "set ADMIN_TOKEN to use admin endpoints on mainnet");
+        }
+        None => {}
+    }
+    next.run(request).await
+}
+
+pub async fn spent(State(state): State<AppState>) -> Response {
+    let usage = state.ledger.usage().await;
+    let total: std::collections::BTreeMap<_, _> = usage.total.into_iter().collect();
+    let last_minute: std::collections::BTreeMap<_, _> = usage.last_minute.into_iter().collect();
+    Json(serde_json::json!({
+        "asset": state.config.tree_asset,
+        "total": total,
+        "last_minute": last_minute,
+        "ledger_error": state.ledger.error().await,
+    }))
+    .into_response()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AuthorizeRequest {
     pub agent: String,
@@ -470,7 +515,9 @@ pub async fn mandate_revoke(
             "mandate demo endpoints require MANDATE_MODE=mock",
         );
     };
-    mock.revoke(&body.name);
+    if !mock.revoke(&body.name) {
+        return error(StatusCode::NOT_FOUND, "no such name in the demo tree");
+    }
     Json(serde_json::json!({ "revoked": body.name })).into_response()
 }
 
@@ -491,7 +538,9 @@ pub async fn mandate_quarantine(
             "mandate demo endpoints require MANDATE_MODE=mock",
         );
     };
-    mock.quarantine(&body.name, body.reason.as_deref());
+    if !mock.quarantine(&body.name, body.reason.as_deref()) {
+        return error(StatusCode::NOT_FOUND, "no such name in the demo tree");
+    }
     let reason = body.reason.as_deref().and_then(mandate::quarantine_reason);
     Json(serde_json::json!({ "name": body.name, "quarantined": reason })).into_response()
 }

@@ -120,7 +120,8 @@ async fn main() -> Result<()> {
             Arc::clone(&receipts),
             hcs_tx.clone(),
             Arc::clone(&ledger),
-        ));
+        )
+        .with_broker(broker.clone()));
 
     let x402 = X402Middleware::from_resource_server(resource_server)
         .with_base_url(cfg.base_url.clone());
@@ -171,10 +172,9 @@ async fn main() -> Result<()> {
         .route("/v1/refusals", get(routes::refusals))
         .route("/v1/authorize", post(routes::authorize))
         .route("/v1/resources", get(routes::resources))
-        .route("/v1/resources/{id}/stop", post(routes::stop_resource))
+        .route("/v1/spent", get(routes::spent))
         .route("/v1/ops/health", get(routes::ops_health))
         .route("/v1/ops/scenarios", get(routes::ops_scenarios))
-        .route("/v1/ops/chaos", post(routes::ops_chaos))
         .route(
             "/v1/infer",
             post(routes::infer).layer(paid_layer).layer(
@@ -182,12 +182,16 @@ async fn main() -> Result<()> {
             ),
         );
 
+    let mut admin = Router::new()
+        .route("/v1/resources/{id}/stop", post(routes::stop_resource))
+        .route("/v1/ops/chaos", post(routes::ops_chaos));
     if state.mandate_mock.is_some() {
-        app = app
+        admin = admin
             .route("/v1/mandate/seed", post(routes::mandate_seed))
             .route("/v1/mandate/revoke", post(routes::mandate_revoke))
             .route("/v1/mandate/quarantine", post(routes::mandate_quarantine));
     }
+    app = app.merge(admin.route_layer(axum::middleware::from_fn_with_state(state.clone(), routes::admin_only)));
 
     let app = app.with_state(state);
 

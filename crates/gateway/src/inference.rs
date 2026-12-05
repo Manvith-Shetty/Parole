@@ -82,7 +82,7 @@ async fn run_upstream(
     max_output_tokens: u64,
 ) -> Result<Completion, Failure> {
     let url = format!("{}/chat/completions", models.base_url());
-    let mut request = reqwest::Client::new().post(&url).json(&serde_json::json!({
+    let mut request = reqwest::Client::new().post(&url).timeout(std::time::Duration::from_secs(60)).json(&serde_json::json!({
         "model": model,
         "messages": [{ "role": "user", "content": prompt }],
         "max_tokens": max_output_tokens,
@@ -158,9 +158,9 @@ fn run_stub(model: &str, prompt: &str, max_output_tokens: u64) -> Completion {
         if subject.is_empty() { "the request" } else { &subject }
     );
     text.push_str(
-        "This completion was produced only because an x402 payment settled on \
-         Hedera first: the gate verified a payer-signed TransferTransaction \
-         before this handler ran. Set HF_TOKEN (Hugging Face) or OPENAI_BASE_URL \
+        "This completion is served only after the mandate check passed and the x402 \
+         payment was verified; the payer-signed TransferTransaction settles on Hedera \
+         once this answer is ready. Set HF_TOKEN (Hugging Face) or OPENAI_BASE_URL \
          to replace this stub with real inference.",
     );
 

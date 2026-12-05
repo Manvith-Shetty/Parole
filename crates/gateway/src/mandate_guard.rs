@@ -47,8 +47,15 @@ pub async fn gate(
     let decision = evaluate(&state, &agent, amount, None, None).await;
     match &decision.violation {
         None => {
+            let names: Vec<String> = decision.path.iter().map(|hop| hop.name.clone()).collect();
             state.quotes.record_mandate_path(&quote_id, decision.path);
-            next.run(request).await
+            state.ledger.reserve(&quote_id, names, amount);
+            let response = next.run(request).await;
+            let status = response.status();
+            if !status.is_success() && status != StatusCode::PAYMENT_REQUIRED {
+                state.ledger.release(&quote_id);
+            }
+            response
         }
         Some(violation) => {
             tracing::warn!(%agent, node = %violation.node, reason = ?violation.reason, "mandate check failed");
@@ -73,7 +80,7 @@ pub async fn evaluate(
 ) -> Decision {
     let cfg = &state.config;
     let guard = state.mandate.as_ref().expect("evaluate needs a mandate guard");
-    let spent = state.ledger.spent().await;
+    let usage = state.ledger.usage().await;
     let request = SpendRequest {
         agent: agent.to_owned(),
         amount,
@@ -87,7 +94,9 @@ pub async fn evaluate(
         id: cfg.tree_asset.id.clone(),
         symbol: cfg.tree_asset.symbol.clone(),
     };
-    guard.evaluate(&request, &spent, Some(&tree)).await
+    guard
+        .evaluate_with_rate(&request, &usage.total, &usage.last_minute, Some(&tree))
+        .await
 }
 
 fn record_refusal(

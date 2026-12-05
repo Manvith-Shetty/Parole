@@ -61,7 +61,7 @@ impl DripEnv {
         Ok(Self {
             agent_account_id: get_from_env_unsafe("AGENT_ACCOUNT_ID")?,
             amount_tinybar: get_from_env_unsafe("DRIP_AMOUNT_TINYBAR").unwrap_or(10_000_000),
-            interval_secs: get_from_env_unsafe("DRIP_INTERVAL_SECS").unwrap_or(300),
+            interval_secs: get_from_env_unsafe::<u64>("DRIP_INTERVAL_SECS").unwrap_or(300).max(1),
         })
     }
 }
@@ -159,7 +159,7 @@ impl Config {
             other => return Err(format!("HEDERA_NETWORK must be testnet or mainnet, got {other}")),
         };
 
-        let asset_kind: String = get_from_env_unsafe("PAYMENT_ASSET").unwrap_or_else(|_| "hbar".into());
+        let asset_kind: String = get_from_env_unsafe("PAYMENT_ASSET").unwrap_or_else(|_| "usdc".into());
         let asset = asset_for(&asset_kind, chain).map_err(|e| format!("PAYMENT_ASSET: {e}"))?;
         let tree_kind: String = get_from_env_unsafe("MANDATE_ASSET").unwrap_or_else(|_| "usdc".into());
         let tree_asset = asset_for(&tree_kind, chain).map_err(|e| format!("MANDATE_ASSET: {e}"))?;

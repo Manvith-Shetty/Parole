@@ -272,14 +272,23 @@ impl Broker {
                         acc
                     });
                 for (agent, ids) in owners {
-                    match guard.check(&agent, 0).await {
-                        Err(v) if matches!(v.reason, Violation::Expired | Violation::Unresolvable) => {
-                            tracing::warn!(%agent, blocked_by = %v.node, "authority gone; tearing down its containers");
-                            for id in ids {
-                                let _ = self.stop(&id, "revoked").await;
-                            }
+                    let request = mandate::SpendRequest {
+                        agent: agent.clone(),
+                        amount: 0,
+                        service: Some("compute".into()),
+                        asset: None,
+                    };
+                    let decision = guard.evaluate(&request, &mandate::Spent::new(), None).await;
+                    let why = match decision.violation.as_ref().map(|v| (&v.reason, v.node.clone())) {
+                        Some((Violation::Expired | Violation::Unresolvable, node)) => Some(("revoked", node)),
+                        Some((Violation::Quarantined { .. }, node)) => Some(("quarantined", node)),
+                        _ => None,
+                    };
+                    if let Some((why, node)) = why {
+                        tracing::warn!(%agent, blocked_by = %node, why, "tearing down its containers");
+                        for id in ids {
+                            let _ = self.stop(&id, why).await;
                         }
-                        _ => {}
                     }
                 }
             }

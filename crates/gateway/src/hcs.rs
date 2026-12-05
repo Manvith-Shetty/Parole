@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use hedera::{AccountId, Client, PrivateKey, TopicId, TopicMessageSubmitTransaction};
 use meter::{ComputeEvent, Receipt, Refusal, ServiceAnnouncement, Usage};
 use r402_protocol::payment::SettleResponse;
-use r402_server::{ResourceServerHooks, SettleResultContext};
+use r402_server::{ResourceServerHooks, SettleContext, SettleResultContext};
 use tokio::sync::mpsc;
 
 use crate::env::{Config, HcsConfig};
@@ -41,6 +41,7 @@ pub fn client_for(network: &str, account_id: &str, private_key: &str) -> Result<
 }
 
 const LOG_CAPACITY: usize = 100;
+const PUBLISH_ATTEMPTS: u32 = 4;
 
 #[derive(Debug, Default)]
 pub struct ReceiptLog {
@@ -133,22 +134,29 @@ pub fn spawn_publisher(
             let Ok(body) = message.body() else {
                 continue;
             };
-            let submitted = TopicMessageSubmitTransaction::new()
-                .topic_id(topic)
-                .message(body)
-                .execute(&client)
-                .await;
-            match submitted {
-                Ok(response) => match response.get_receipt(&client).await {
-                    Ok(_) => tracing::info!(
-                        topic = %topic,
-                        quote = %message.quote_id(),
-                        kind = message.label(),
-                        "published to HCS"
-                    ),
-                    Err(error) => tracing::warn!(%error, kind = message.label(), "HCS message did not reach consensus"),
-                },
-                Err(error) => tracing::warn!(%error, kind = message.label(), "HCS submit failed"),
+            let mut delay = std::time::Duration::from_millis(500);
+            for attempt in 1..=PUBLISH_ATTEMPTS {
+                let submitted = TopicMessageSubmitTransaction::new()
+                    .topic_id(topic)
+                    .message(body.clone())
+                    .execute(&client)
+                    .await;
+                let outcome = match submitted {
+                    Ok(response) => response.get_receipt(&client).await.map(|_| ()).map_err(|e| e.to_string()),
+                    Err(error) => Err(error.to_string()),
+                };
+                match outcome {
+                    Ok(()) => {
+                        tracing::info!(topic = %topic, quote = %message.quote_id(), kind = message.label(), "published to HCS");
+                        break;
+                    }
+                    Err(error) if attempt < PUBLISH_ATTEMPTS => {
+                        tracing::warn!(%error, attempt, kind = message.label(), "HCS publish failed; retrying");
+                        tokio::time::sleep(delay).await;
+                        delay *= 2;
+                    }
+                    Err(error) => tracing::error!(%error, kind = message.label(), "HCS publish failed; giving up"),
+                }
             }
         }
     });
@@ -180,6 +188,7 @@ pub struct ReceiptHook {
     quotes: Arc<QuoteStore>,
     log: Arc<ReceiptLog>,
     hcs: Option<mpsc::UnboundedSender<HcsMessage>>,
+    broker: Option<Arc<crate::compute::Broker>>,
 }
 
 impl ReceiptHook {
@@ -199,7 +208,25 @@ impl ReceiptHook {
             quotes,
             log,
             hcs,
+            broker: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_broker(mut self, broker: Option<Arc<crate::compute::Broker>>) -> Self {
+        self.broker = broker;
+        self
+    }
+
+    async fn undo(&self, quote_id: &str, why: &str) {
+        self.ledger.release(quote_id);
+        let resource = self.quotes.get(quote_id).and_then(|q| q.resource);
+        if let (Some(broker), Some(id)) = (&self.broker, resource)
+            && let Err(error) = broker.stop(&id, why).await
+        {
+            tracing::warn!(%error, %id, "could not stop a container whose payment didn't settle");
+        }
+        tracing::warn!(quote = %quote_id, why, "payment didn't settle; work undone where possible");
     }
 }
 
@@ -217,6 +244,16 @@ pub fn now_rfc3339() -> String {
 }
 
 impl ResourceServerHooks for ReceiptHook {
+    async fn on_settle_failure(
+        &self,
+        ctx: &SettleContext,
+        error: &r402_protocol::error::FacilitatorError,
+    ) -> r402_facilitator::FailureRecovery<SettleResponse> {
+        let quote_id = quote_id_from(ctx.resource_url.as_deref()).unwrap_or_default();
+        self.undo(&quote_id, &format!("settlement failed: {error}")).await;
+        r402_facilitator::FailureRecovery::Propagate
+    }
+
     async fn after_settle(&self, ctx: &SettleResultContext) {
         {
             let SettleResponse::Success {
@@ -226,6 +263,8 @@ impl ResourceServerHooks for ReceiptHook {
                 ..
             } = &ctx.result
             else {
+                let quote_id = quote_id_from(ctx.settle.resource_url.as_deref()).unwrap_or_default();
+                self.undo(&quote_id, "the payment was not settled").await;
                 return;
             };
 
@@ -245,7 +284,10 @@ impl ResourceServerHooks for ReceiptHook {
                 quote_id,
                 payer: payer.as_ref().map(ToString::to_string).unwrap_or_default(),
                 pay_to: self.pay_to.clone(),
-                amount: requirements.amount.parse().unwrap_or_default(),
+                amount: requirements.amount.parse().unwrap_or_else(|_| {
+                    tracing::error!(raw = %requirements.amount, "unreadable settled amount; recorded as 0");
+                    0
+                }),
                 asset: requirements.asset.to_string(),
                 network: network.to_string(),
                 transaction_id: transaction.to_string(),
