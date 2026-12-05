@@ -152,10 +152,10 @@ contract LeashLedger {
         view
         returns (Reason, string memory)
     {
-        string memory q = resolver.text(node, "quarantined");
+        string memory q = _trim(resolver.text(node, "quarantined"));
         if (bytes(q).length != 0 && !_eq(q, "0")) {
             if (!_csvContains(resolver.text(node, "quarantineAllows"), SERVICE)) return (Reason.Quarantined, q);
-            (bool okQ, uint256 qMax) = _parseUint(resolver.text(node, "quarantineMaxPerCall"));
+            (bool okQ, uint256 qMax) = _parseUint(resolver.text(node, "quarantineSwapMaxPerCall"));
             if (!okQ || amount > qMax) return (Reason.Quarantined, q);
         }
 
@@ -195,6 +195,20 @@ contract LeashLedger {
         for (uint256 j = depth; j > 0; j--) {
             out = string.concat(out, ".", labels[j - 1]);
         }
+    }
+
+    function _trim(string memory raw) internal pure returns (string memory) {
+        bytes memory b = bytes(raw);
+        uint256 a = 0;
+        uint256 z = b.length;
+        while (a < z && (b[a] == " " || b[a] == bytes1(0x09))) a++;
+        while (z > a && (b[z - 1] == " " || b[z - 1] == bytes1(0x09))) z--;
+        if (a == 0 && z == b.length) return raw;
+        bytes memory out = new bytes(z - a);
+        for (uint256 i = 0; i < out.length; i++) {
+            out[i] = b[a + i];
+        }
+        return string(out);
     }
 
     function _eq(string memory a, string memory b) internal pure returns (bool) {

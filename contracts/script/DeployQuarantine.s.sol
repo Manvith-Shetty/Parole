@@ -124,9 +124,10 @@ contract DeployQuarantine {
         _quarantinePolicy(t.r3, t.subNode, "inference,swap", "5000000");
     }
 
-    function _quarantinePolicy(IQResolver r, bytes32 node, string memory allows, string memory maxPerCall) internal {
+    function _quarantinePolicy(IQResolver r, bytes32 node, string memory allows, string memory swapMaxPerCall) internal {
         r.setText(node, "quarantineAllows", allows);
-        r.setText(node, "quarantineMaxPerCall", maxPerCall);
+        r.setText(node, "quarantineMaxPerCall", "5000");
+        r.setText(node, "quarantineSwapMaxPerCall", swapMaxPerCall);
     }
 
     function _policy(
