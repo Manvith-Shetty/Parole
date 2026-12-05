@@ -122,6 +122,15 @@ contract TestRouter {
     }
 }
 
+/// @notice Shaped like the Uniswap API's approval proxy: pulls `amount` of
+/// `token` from the caller by a plain transferFrom, then pays out.
+contract TestProxy {
+    function execute(address token, address tokenOut, uint256 amount, uint256 amountOut, address recipient) external {
+        require(TestToken(token).transferFrom(msg.sender, address(this), amount), "pull failed");
+        TestToken(tokenOut).mint(recipient, amountOut);
+    }
+}
+
 contract LeashAccountTest {
     LeashVm internal constant vm = LeashVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -187,8 +196,10 @@ contract LeashAccountTest {
         ledger.setSymbol(address(weth), "WETH");
         ledger.setSymbol(address(junk), "JUNK");
 
-        account = new LeashAccount(address(this), AGENT, ledger, address(router), IPermit2Min(address(permit2)));
-        sibling = new LeashAccount(address(this), SIB_AGENT, ledger, address(router), IPermit2Min(address(permit2)));
+        account = new LeashAccount(address(this), AGENT, ledger, IPermit2Min(address(permit2)));
+        sibling = new LeashAccount(address(this), SIB_AGENT, ledger, IPermit2Min(address(permit2)));
+        account.setTarget(address(router), LeashAccount.Approval.Permit2);
+        sibling.setTarget(address(router), LeashAccount.Approval.Permit2);
         ledger.bindAccount(address(account), _labels("sub"));
         ledger.bindAccount(address(sibling), _labels("sib"));
 
@@ -212,7 +223,7 @@ contract LeashAccountTest {
     function testSellingIntoBudgetAssetCostsNothing() public {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(weth), address(usdc), 1 ether, 3_000_000_000, address(account)));
         vm.prank(AGENT);
-        account.swap(address(weth), address(usdc), 1 ether, 1, call_);
+        account.swap(address(router), address(weth), address(usdc), 1 ether, 1, call_);
         require(ledger.spent(subNode) == 0, "sell should not draw budget");
     }
 
@@ -287,7 +298,7 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(usdc), address(junk), 1_000_000, 1, call_),
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(junk), 1_000_000, 1, call_),
             abi.encodeWithSelector(LeashLedger.Refused.selector, LeashLedger.Reason.AssetNotAllowed, "root", "JUNK")
         );
     }
@@ -305,7 +316,7 @@ contract LeashAccountTest {
     function testOnlyAgentCanTrade() public {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 1_000_000, 1, address(account)));
         (bool ok, bytes memory ret) = address(account).call(
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(usdc), address(weth), 1_000_000, 1, call_)
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, call_)
         );
         require(!ok, "stranger traded");
         require(keccak256(ret) == keccak256(abi.encodeWithSelector(LeashAccount.NotAgent.selector)), "wrong error");
@@ -316,7 +327,7 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(usdc), address(weth), 10_000_000, 1, call_),
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_),
             abi.encodeWithSelector(LeashAccount.ReceivedTooLittle.selector, 0, 1)
         );
     }
@@ -326,7 +337,7 @@ contract LeashAccountTest {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 20_000_000, 0.01 ether, address(account)));
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(usdc), address(weth), 10_000_000, 1, call_)
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_)
         );
         require(!ok, "over-pull went through");
         require(usdc.balanceOf(address(account)) == 1_000_000_000, "funds moved");
@@ -336,10 +347,54 @@ contract LeashAccountTest {
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
             abi.encodeWithSelector(
-                LeashAccount.swap.selector, address(usdc), address(weth), 1_000_000, 1, abi.encodeCall(TestRouter.fail, ())
+                LeashAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, abi.encodeCall(TestRouter.fail, ())
             )
         );
         require(!ok, "should fail");
+    }
+
+    function testProxyTargetGetsAnExactApprovalResetAfter() public {
+        TestProxy proxy = new TestProxy();
+        account.setTarget(address(proxy), LeashAccount.Approval.Direct);
+        bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 10_000_000, 0.01 ether, address(account)));
+        vm.prank(AGENT);
+        account.swap(address(proxy), address(usdc), address(weth), 10_000_000, 0.01 ether, call_);
+        require(usdc.allowance(address(account), address(proxy)) == 0, "approval left behind");
+        require(ledger.spent(subNode) == 10_000_000, "charged");
+    }
+
+    function testProxyCannotTakeMoreThanDeclared() public {
+        TestProxy proxy = new TestProxy();
+        account.setTarget(address(proxy), LeashAccount.Approval.Direct);
+        bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 20_000_000, 0.01 ether, address(account)));
+        vm.prank(AGENT);
+        (bool ok,) = address(account).call(
+            abi.encodeCall(LeashAccount.swap, (address(proxy), address(usdc), address(weth), 10_000_000, 1, call_))
+        );
+        require(!ok, "proxy took more than declared");
+        require(usdc.balanceOf(address(account)) == 1_000_000_000, "funds moved");
+    }
+
+    function testUnknownTargetIsRefused() public {
+        TestProxy stranger = new TestProxy();
+        bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 1_000_000, 1, address(account)));
+        vm.prank(AGENT);
+        (bool ok, bytes memory ret) = address(account).call(
+            abi.encodeCall(LeashAccount.swap, (address(stranger), address(usdc), address(weth), 1_000_000, 1, call_))
+        );
+        require(!ok, "unknown target allowed");
+        require(
+            keccak256(ret) == keccak256(abi.encodeWithSelector(LeashAccount.TargetNotAllowed.selector, address(stranger))),
+            "wrong error"
+        );
+    }
+
+    function testOnlyOwnerSetsTargets() public {
+        vm.prank(AGENT);
+        (bool ok,) = address(account).call(
+            abi.encodeCall(LeashAccount.setTarget, (address(0xBAD), LeashAccount.Approval.Direct))
+        );
+        require(!ok, "agent added a target");
     }
 
     function testOwnerCanWithdrawAgentCannot() public {
@@ -369,7 +424,7 @@ contract LeashAccountTest {
     function _buyWeth(LeashAccount acct, address agent, uint256 usdcIn) internal returns (uint256 out) {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), uint160(usdcIn), 0.01 ether, address(acct)));
         vm.prank(agent);
-        out = acct.swap(address(usdc), address(weth), usdcIn, 0.01 ether, call_);
+        out = acct.swap(address(router), address(usdc), address(weth), usdcIn, 0.01 ether, call_);
     }
 
     function _expectRefused(
@@ -384,7 +439,7 @@ contract LeashAccountTest {
         _expectRevertData(
             acct,
             agent,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(usdc), address(weth), usdcIn, 1, call_),
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), usdcIn, 1, call_),
             abi.encodeWithSelector(LeashLedger.Refused.selector, reason, blocker, detail)
         );
     }

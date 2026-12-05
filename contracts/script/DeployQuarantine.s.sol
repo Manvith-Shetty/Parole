@@ -22,6 +22,10 @@ address constant Q_USDC = 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238;
 address constant Q_WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
 address constant Q_PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
 address constant Q_UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
+// The approval proxy the Uniswap Trading API targets with x-permit2-disabled,
+// and Universal Router 2.1.2, which the API routes through on Sepolia.
+address constant Q_API_PROXY = 0x0000000085E102724e78eCd2F45DC9cA239Affad;
+address constant Q_UNIVERSAL_ROUTER_API = 0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3;
 
 interface IQFactory {
     function deployProxy(address implementation, uint256 salt, bytes memory data) external returns (address);
@@ -176,8 +180,10 @@ contract DeployQuarantine {
         ledger.setSymbol(Q_USDC, "USDC");
         ledger.setSymbol(Q_WETH, "WETH");
 
-        LeashAccount traderAccount = new LeashAccount(deployer, trader, ledger, Q_UNIVERSAL_ROUTER, IPermit2Min(Q_PERMIT2));
-        LeashAccount fixAccount = new LeashAccount(deployer, fixer, ledger, Q_UNIVERSAL_ROUTER, IPermit2Min(Q_PERMIT2));
+        LeashAccount traderAccount = new LeashAccount(deployer, trader, ledger, IPermit2Min(Q_PERMIT2));
+        LeashAccount fixAccount = new LeashAccount(deployer, fixer, ledger, IPermit2Min(Q_PERMIT2));
+        _targets(traderAccount);
+        _targets(fixAccount);
         emit Deployed("LeashAccount sub.agent.root", address(traderAccount));
         emit Deployed("LeashAccount agent.root", address(fixAccount));
 
@@ -190,6 +196,14 @@ contract DeployQuarantine {
         agent[0] = "root";
         agent[1] = "agent";
         ledger.bindAccount(address(fixAccount), agent);
+    }
+
+    /// Where the agents may trade: the Universal Routers through Permit2, and
+    /// the Uniswap API's approval proxy through an exact, one-call approval.
+    function _targets(LeashAccount account) internal {
+        account.setTarget(Q_UNIVERSAL_ROUTER, LeashAccount.Approval.Permit2);
+        account.setTarget(Q_UNIVERSAL_ROUTER_API, LeashAccount.Approval.Permit2);
+        account.setTarget(Q_API_PROXY, LeashAccount.Approval.Direct);
     }
 
     function _registry(address deployer, bytes32 node) internal returns (IQRegistry) {

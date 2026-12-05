@@ -18,10 +18,12 @@ interface IPermit2Min {
 /// @notice The account holds the funds. The agent only has a session key that
 /// can call `swap`; it can't move tokens any other way. Each swap:
 ///
-///   1. allows the router to pull exactly `amountIn` of `tokenIn`, for this
-///      block only, through Permit2;
-///   2. runs the router call as given (for example calldata from the Uniswap
-///      API), without trying to understand the route;
+///   1. goes only to a target the owner allowed (a Universal Router, or the
+///      Uniswap API's approval proxy), and lets that target take exactly
+///      `amountIn` of `tokenIn` for this one call: through Permit2 for a
+///      router, or by a plain approval for the proxy, reset to zero after;
+///   2. runs the call as given (for example calldata from the Uniswap API),
+///      without trying to understand the route;
 ///   3. checks the outcome from balance changes: no more than `amountIn` left,
 ///      at least `minOut` arrived;
 ///   4. asks the LeashLedger to charge the budget-asset cost against the agent's
@@ -29,20 +31,33 @@ interface IPermit2Min {
 ///      asset) reverts the whole trade.
 ///
 /// Because the checks run on results, they hold for any route, pool or
-/// protocol the router uses.
+/// protocol behind the target.
 contract LeashAccount {
+    /// How a target is allowed to take tokens.
+    enum Approval {
+        None,
+        /// Permit2 allowance for this block only (Universal Router).
+        Permit2,
+        /// A plain ERC-20 approval of exactly the amount, reset after the call
+        /// (the Uniswap API's proxy used with `x-permit2-disabled`).
+        Direct
+    }
+
     address public owner;
     address public agent;
 
     LeashLedger public immutable LEDGER;
-    address public immutable ROUTER;
     IPermit2Min public immutable PERMIT2;
     address public immutable BUDGET_ASSET;
+
+    mapping(address => Approval) public targets;
 
     bool private _locked;
 
     event AgentSet(address indexed agent);
+    event TargetSet(address indexed target, Approval mode);
     event Swapped(
+        address indexed target,
         address indexed tokenIn,
         address indexed tokenOut,
         uint256 amountIn,
@@ -55,6 +70,7 @@ contract LeashAccount {
     error NotAgent();
     error Locked();
     error SameToken();
+    error TargetNotAllowed(address target);
     error RouterFailed(bytes reason);
     error SpentTooMuch(uint256 spentIn, uint256 amountIn);
     error ReceivedTooLittle(uint256 received, uint256 minOut);
@@ -76,11 +92,10 @@ contract LeashAccount {
         _locked = false;
     }
 
-    constructor(address owner_, address agent_, LeashLedger ledger, address router, IPermit2Min permit2) {
+    constructor(address owner_, address agent_, LeashLedger ledger, IPermit2Min permit2) {
         owner = owner_;
         agent = agent_;
         LEDGER = ledger;
-        ROUTER = router;
         PERMIT2 = permit2;
         BUDGET_ASSET = ledger.BUDGET_ASSET();
         emit AgentSet(agent_);
@@ -89,6 +104,11 @@ contract LeashAccount {
     function setAgent(address next) external onlyOwner {
         agent = next;
         emit AgentSet(next);
+    }
+
+    function setTarget(address target, Approval mode) external onlyOwner {
+        targets[target] = mode;
+        emit TargetSet(target, mode);
     }
 
     function transferOwnership(address next) external onlyOwner {
@@ -100,28 +120,29 @@ contract LeashAccount {
         emit Withdrawn(token, to, amount);
     }
 
-    /// @notice Runs one trade through the router under the agent's mandate.
-    /// @param routerCall full calldata for the router; its recipient must be this account.
-    function swap(address tokenIn, address tokenOut, uint256 amountIn, uint256 minOut, bytes calldata routerCall)
-        external
-        onlyAgent
-        nonReentrant
-        returns (uint256 received)
-    {
+    /// @notice Runs one trade under the agent's mandate.
+    /// @param target an allowed router or proxy.
+    /// @param call full calldata for the target; its recipient must be this account.
+    function swap(
+        address target,
+        address tokenIn,
+        address tokenOut,
+        uint256 amountIn,
+        uint256 minOut,
+        bytes calldata call
+    ) external onlyAgent nonReentrant returns (uint256 received) {
         if (tokenIn == tokenOut) revert SameToken();
+        Approval mode = targets[target];
+        if (mode == Approval.None) revert TargetNotAllowed(target);
 
         uint256 inBefore = _bal(tokenIn);
         uint256 outBefore = _bal(tokenOut);
         uint256 budgetBefore = _bal(BUDGET_ASSET);
 
-        IERC20Min(tokenIn).approve(address(PERMIT2), amountIn);
-        PERMIT2.approve(tokenIn, ROUTER, uint160(amountIn), uint48(block.timestamp));
-
-        (bool ok, bytes memory ret) = ROUTER.call(routerCall);
+        _allow(mode, target, tokenIn, amountIn);
+        (bool ok, bytes memory ret) = target.call(call);
         if (!ok) revert RouterFailed(ret);
-
-        PERMIT2.approve(tokenIn, ROUTER, 0, 0);
-        IERC20Min(tokenIn).approve(address(PERMIT2), 0);
+        _allow(mode, target, tokenIn, 0);
 
         uint256 inAfter = _bal(tokenIn);
         uint256 spentIn = inBefore > inAfter ? inBefore - inAfter : 0;
@@ -135,7 +156,18 @@ contract LeashAccount {
         uint256 budgetSpent = budgetBefore > budgetAfter ? budgetBefore - budgetAfter : 0;
 
         LEDGER.charge(budgetSpent, tokenIn, tokenOut);
-        emit Swapped(tokenIn, tokenOut, spentIn, received, budgetSpent);
+        emit Swapped(target, tokenIn, tokenOut, spentIn, received, budgetSpent);
+    }
+
+    /// @dev Grants (amount > 0) or withdraws (amount == 0) the target's right
+    /// to take `token`.
+    function _allow(Approval mode, address target, address token, uint256 amount) internal {
+        if (mode == Approval.Permit2) {
+            IERC20Min(token).approve(address(PERMIT2), amount);
+            PERMIT2.approve(token, target, uint160(amount), amount == 0 ? 0 : uint48(block.timestamp));
+        } else {
+            IERC20Min(token).approve(target, amount);
+        }
     }
 
     function _bal(address token) internal view returns (uint256) {

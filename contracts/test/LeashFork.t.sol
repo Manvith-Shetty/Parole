@@ -40,6 +40,10 @@ interface IERC20F {
     function transfer(address, uint256) external returns (bool);
 }
 
+interface IERC20F2 {
+    function allowance(address, address) external view returns (uint256);
+}
+
 contract LeashForkTest {
     ForkVm internal constant vm = ForkVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -53,6 +57,10 @@ contract LeashForkTest {
     address internal constant WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
     address internal constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
     address internal constant UNIVERSAL_ROUTER = 0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b;
+    /// Universal Router 2.1.2 and the approval proxy the Uniswap Trading API uses on Sepolia
+    /// (developers.uniswap.org: supported chains; no-Permit2 workflow).
+    address internal constant UNIVERSAL_ROUTER_API = 0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3;
+    address internal constant API_PROXY = 0x0000000085E102724e78eCd2F45DC9cA239Affad;
     address internal constant POOL_005 = 0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1; // USDC/WETH 0.05%
 
     uint256 internal constant ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111;
@@ -133,7 +141,9 @@ contract LeashForkTest {
         ledger = new LeashLedger(ILeashRegistry(address(l1)), USDC);
         ledger.setSymbol(USDC, "USDC");
         ledger.setSymbol(WETH, "WETH");
-        account = new LeashAccount(address(this), AGENT, ledger, UNIVERSAL_ROUTER, IPermit2Min(PERMIT2));
+        account = new LeashAccount(address(this), AGENT, ledger, IPermit2Min(PERMIT2));
+        account.setTarget(UNIVERSAL_ROUTER, LeashAccount.Approval.Permit2);
+        account.setTarget(API_PROXY, LeashAccount.Approval.Direct);
         string[] memory labels = new string[](3);
         labels[0] = "root";
         labels[1] = "agent";
@@ -152,6 +162,37 @@ contract LeashForkTest {
         require(IERC20F(USDC).balanceOf(address(account)) == 180_000_000, "USDC spent");
         require(ledger.spent(subNode) == 20_000_000, "sub charged");
         require(ledger.spent(rootNode) == 20_000_000, "root charged");
+    }
+
+    /// The route the Uniswap Trading API uses for accounts that can't sign
+    /// (x-permit2-disabled): an exact approval to its proxy, which pulls the
+    /// tokens and runs Universal Router 2.1.2.
+    function testRealSwapThroughTheApiProxy() public {
+        if (!_onSepolia()) return;
+        uint256 amountIn = 15_000_000;
+        bytes memory commands = hex"00"; // V3_SWAP_EXACT_IN, paid from the router's balance
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(address(account), amountIn, uint256(1), abi.encodePacked(USDC, uint24(500), WETH), false, new uint256[](0));
+        bytes memory call_ = abi.encodeWithSignature(
+            "execute(address,address,uint256,bytes,bytes[],uint256)",
+            UNIVERSAL_ROUTER_API, USDC, amountIn, commands, inputs, block.timestamp + 600
+        );
+        vm.prank(AGENT);
+        uint256 got = account.swap(API_PROXY, USDC, WETH, amountIn, 1, call_);
+        require(got > 0, "no WETH through the proxy");
+        require(ledger.spent(subNode) == amountIn, "proxy trade charged");
+        require(IERC20F2(USDC).allowance(address(account), API_PROXY) == 0, "approval left behind");
+    }
+
+    function testRealSwapThroughRouter212Directly() public {
+        if (!_onSepolia()) return;
+        account.setTarget(UNIVERSAL_ROUTER_API, LeashAccount.Approval.Permit2);
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(address(account), uint256(15_000_000), uint256(1), abi.encodePacked(USDC, uint24(500), WETH), true, new uint256[](0));
+        bytes memory call_ =
+            abi.encodeWithSignature("execute(bytes,bytes[],uint256)", hex"00", inputs, block.timestamp + 600);
+        vm.prank(AGENT);
+        require(account.swap(UNIVERSAL_ROUTER_API, USDC, WETH, 15_000_000, 1, call_) > 0, "no WETH from 2.1.2");
     }
 
     function testRealTreeOverMaxPerCallReverts() public {
@@ -202,7 +243,7 @@ contract LeashForkTest {
     function _swap(uint256 amountIn, uint256 minOut) internal returns (uint256) {
         bytes memory call_ = _swapCall(amountIn, minOut);
         vm.prank(AGENT);
-        return account.swap(USDC, WETH, amountIn, minOut, call_);
+        return account.swap(UNIVERSAL_ROUTER, USDC, WETH, amountIn, minOut, call_);
     }
 
     function _expectRefusal(uint256 amountIn, LeashLedger.Reason reason, string memory blocker, string memory detail)
@@ -212,7 +253,7 @@ contract LeashForkTest {
         uint256 before = IERC20F(USDC).balanceOf(address(account));
         vm.prank(AGENT);
         (bool ok, bytes memory ret) = address(account).call(
-            abi.encodeWithSelector(LeashAccount.swap.selector, USDC, WETH, amountIn, 1, call_)
+            abi.encodeWithSelector(LeashAccount.swap.selector, UNIVERSAL_ROUTER, USDC, WETH, amountIn, 1, call_)
         );
         require(!ok, "trade should be refused");
         require(
