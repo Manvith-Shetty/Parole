@@ -6,4 +6,3 @@ description = "Shared metering, pricing, and wire types for the x402 Hedera infe
 
 [dependencies]
 serde = { workspace = true }
-serde_json = { workspace = true }

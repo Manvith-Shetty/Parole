@@ -90,7 +90,10 @@ async fn main() -> Result<()> {
             .filter(|s| !s.is_empty())
             .collect(),
         mirror_url: get_from_env_unsafe::<String>("MIRROR_URL")
-            .unwrap_or_else(|_| "https://testnet.mirrornode.hedera.com".into())
+            .unwrap_or_else(|_| {
+                default_mirror(&get_from_env_unsafe::<String>("HEDERA_NETWORK").unwrap_or_default())
+                    .to_owned()
+            })
             .trim_end_matches('/')
             .to_owned(),
         topic_id: get_from_env_unsafe::<String>("HCS_TOPIC_ID").ok().filter(|t| !t.is_empty()),
@@ -223,6 +226,14 @@ impl Discovered {
             Ok(manifest) => json!({ "base_url": self.base_url, "source": self.source, "manifest": manifest }),
             Err(error) => json!({ "base_url": self.base_url, "source": self.source, "error": error }),
         }
+    }
+}
+
+fn default_mirror(network: &str) -> &'static str {
+    if network.contains("mainnet") {
+        "https://mainnet-public.mirrornode.hedera.com"
+    } else {
+        "https://testnet.mirrornode.hedera.com"
     }
 }
 

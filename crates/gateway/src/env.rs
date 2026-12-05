@@ -215,8 +215,13 @@ impl Config {
                 .map_err(|e| format!("PAYMENT_ACCOUNT_ID: {e}"))?,
             asset,
             pricing,
-            facilitator_url: get_from_env_unsafe("FACILITATOR_URL")
-                .unwrap_or_else(|_| "https://api.testnet.blocky402.com".into()),
+            facilitator_url: get_from_env_unsafe("FACILITATOR_URL").unwrap_or_else(|_| {
+                if matches!(chain, HederaChainReference::Mainnet) {
+                    "https://api.blocky402.com".into()
+                } else {
+                    "https://api.testnet.blocky402.com".into()
+                }
+            }),
             quote_ttl_secs: get_from_env_unsafe("QUOTE_TTL_SECS").unwrap_or(180),
             hcs,
             upstream,
