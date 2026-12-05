@@ -9,10 +9,12 @@ Leash spans two mainnets:
 | Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`) |
 | Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines and announcements |
 
-Everything below has been run end to end against a mainnet fork
-(`forge test --match-contract LeashTreeFork --fork-url <mainnet rpc>`, 8 of 8)
-and as a mainnet dry run of the deploy script. Nothing has been broadcast to
-mainnet yet. That step needs your keys and your money.
+Checked on a local fork of Ethereum mainnet: the fork test suite (8 of 8), a
+full broadcast of the deploy script, the Rust guard and watcher against that
+tree, the gateway in mainnet mode (unsigned and wrongly signed payments
+refused, a signed one gets a 402 for mainnet USDC with Blocky402's mainnet fee
+payer), and the dashboard reading every record. Nothing has been broadcast to
+the real mainnet. That step needs your keys and your money.
 
 ## 1. What you need
 
@@ -64,9 +66,14 @@ output of the real run:
 
 | Printed as | Goes into |
 | --- | --- |
-| `TopRegistry (holds root)` | `MANDATE_REGISTRY_ADDRESS` (gateway, runner, frontend) |
+| `Deployed from block` | `VITE_ENS_FROM_BLOCK` (frontend; without it the dashboard scans from block 0) |
+| `TopRegistry (holds root)` | `MANDATE_REGISTRY_ADDRESS` (gateway, runner) and `VITE_ENS_TOP_REGISTRY` (frontend) |
+| `MandateRegistrar` | `VITE_ENS_REGISTRAR` (frontend) |
 | `LeashLedger` | `LEASH_LEDGER` (runner) |
 | `LeashAccount sub.agent.root (trader)` | `LEASH_ACCOUNT` (runner) |
+
+If the broadcast stops partway (35 transactions), run the same command again
+with `--resume` instead of starting over.
 
 Then fund the trader account with USDC and check it from the outside, as in
 [contracts/DEPLOY.md](contracts/DEPLOY.md) section 3.
@@ -90,21 +97,27 @@ minted with more budget than its parent.
 ```sh
 cd crates/gateway
 cp .env.mainnet.example .env
-cargo run --release --bin create_topic
+cargo run --release --bin create-topic
 ```
 
-Put the printed `HCS_TOPIC_ID` in both `.env` files. Associate USDC with any
+Put the printed `HCS_TOPIC_ID` in both `.env` files. The topic only accepts
+messages signed by the operator key, so give the runner the same
+`HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY` (it uses them only to record
+quarantines). Associate USDC with any
 account that doesn't have it yet:
 
 ```sh
 cd crates/agent
-HEDERA_NETWORK=mainnet TOKEN_ID=0.0.456858 cargo run --release --bin associate_token
+HEDERA_NETWORK=mainnet TOKEN_ID=0.0.456858 cargo run --release --bin associate-token
 ```
 
 ## 4. Gateway and runner
 
 Fill `crates/gateway/.env` from `.env.mainnet.example` and
-`crates/agent/.env` from its `.env.mainnet.example`, then:
+`crates/agent/.env` from its `.env.mainnet.example`. Generate the secrets
+yourself (`openssl rand -hex 32`): `ADMIN_TOKEN` on the gateway (and the same
+value as `GATEWAY_ADMIN_TOKEN` on the runner), and `RUNNER_TOKEN`. Both
+services refuse to start on mainnet without them. Then:
 
 ```sh
 docker build -f Dockerfile.gateway -t leash-gateway .
@@ -117,7 +130,8 @@ On Railway, make one service per Dockerfile and paste the same variables.
 
 On mainnet the code adds these guards by itself:
 
-- the gateway won't start with `MANDATE_MODE=mock`
+- the gateway won't start with `MANDATE_MODE=mock`, and the runner won't start
+  without `RUNNER_TOKEN`
 - every payment needs the agent's signature (the same as `LEASH_REQUIRE_SIGNER=1`)
 - admin routes (container stop, chaos, mock mandates) are refused until `ADMIN_TOKEN` is set
 - the facilitator and mirror default to their mainnet URLs
@@ -129,8 +143,10 @@ On mainnet the code adds these guards by itself:
 
 ## 5. Frontend
 
-Copy `frontend/.env.example` to `frontend/.env.production`, set the mainnet
-chain, `MANDATE_REGISTRY_ADDRESS` and the Hedera topic, and deploy it to Vercel.
+Copy `frontend/.env.mainnet.example` to `frontend/.env.production` and fill in
+`VITE_ENS_TOP_REGISTRY`, `VITE_ENS_REGISTRAR`, `VITE_ENS_FROM_BLOCK`,
+`VITE_HCS_TOPIC_ID` and `VITE_HEDERA_PAYER_ACCOUNT`. Point the two rewrites in
+`frontend/vercel.json` at your gateway and runner, then deploy to Vercel.
 The admin token is never built into the bundle. The page asks for it and keeps
 it for the browser session only.
 

@@ -55,9 +55,13 @@ docs and the OpenAPI spec, before we had an API key.
 6. **Sells need a price the API doesn't give the contract.** A contract account that limits
    spending in dollars has to value the token it sells. The quote has the price, but the contract
    can't trust calldata from an off-chain service, so `LeashAccount` reads a Chainlink feed and
-   refuses sells with no feed (there is none for WETH on Sepolia, so sells are mainnet-only for
-   us). A signed quote (the API signs `amountIn`, `amountOut`, expiry) would let contracts check
-   the price without an oracle.
+   refuses sells with no feed. On Sepolia this breaks down: Chainlink's ETH/USD feed is live there,
+   but the Sepolia USDC/WETH 0.05% pool the API routes through trades about 97% away from it (on a
+   fork, 1 USDC bought WETH worth about $0.027 at the oracle price), so every swap fails a 3% loss
+   check. We leave the feed unset on Sepolia, which means sells only work on mainnet. A signed quote
+   (the API signs `amountIn`, `amountOut`, expiry) would let contracts check the price without an
+   oracle, and a note in the testnet docs that testnet pool prices aren't market prices would save
+   others the same surprise.
 
 ## Suggestions
 

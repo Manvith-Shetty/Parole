@@ -74,6 +74,12 @@ and nothing stopped an agent acting on text it had read from outside.
 - `cargo test -p mandate --test live_sepolia -- --ignored` against a tree deployed by `DeployQuarantine`
   on a Sepolia fork: the guard walks `root → agent.root → sub.agent.root`, and the watcher quarantines
   and clears the leaf through the real resolver.
+- End to end on a local fork of **Ethereum mainnet**: `DeployQuarantine` broadcast (35 transactions), the
+  same live tests against that tree, the gateway with `HEDERA_NETWORK=mainnet MANDATE_MODE=ens` (unsigned
+  and wrongly signed payments refused with `not_signed`, a signed one answered with a 402 for USDC
+  `0.0.456858` and Blocky402's mainnet fee payer, admin routes 401 without the token), the runner refusing
+  to start on mainnet without `RUNNER_TOKEN`, and the dashboard loaded headless showing all twelve records
+  per name with no console errors.
 
 ## Roadmap after the hackathon
 

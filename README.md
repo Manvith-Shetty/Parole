@@ -65,7 +65,7 @@ Ethereum mainnet and Sepolia. One script deploys it on either network:
 | Network | ENSv2 factory / implementations | Uniswap | Price feed |
 |---|---|---|---|
 | Ethereum mainnet | UserRegistryFactory `0x6B9B…053F`, VerifiableFactory `0x7751…30D2`, UserRegistry `0x3269…E2df`, PermissionedResolver `0x565b…57C5` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x2361…De85` | Chainlink ETH/USD `0x5f4e…8419` |
-| Sepolia | VerifiableFactory `0xDa70…2991`, UserRegistry `0x0822…a126`, PermissionedResolver `0x115e…2b2C` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x7E4f…43f3` | none (sells need a feed) |
+| Sepolia | VerifiableFactory `0xDa70…2991`, UserRegistry `0x0822…a126`, PermissionedResolver `0x115e…2b2C` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x7E4f…43f3` | left unset: Chainlink has ETH/USD here (`0x694A…5306`), but Sepolia's USDC/WETH pool trades about 97% away from it, so every swap would fail the loss check. Buys are charged by their USDC outflow; sells are refused |
 
 Full addresses are in [`contracts/script/LeashTree.sol`](contracts/script/LeashTree.sol).
 

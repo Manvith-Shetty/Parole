@@ -169,7 +169,8 @@ fn announce(runner: &Arc<Runner>, message: Value) {
     } else {
         hedera::Client::for_testnet()
     };
-    client.set_operator(runner.wallet.account_id, runner.wallet.private_key.clone());
+    let signer = runner.hcs_operator.as_ref().unwrap_or(&runner.wallet);
+    client.set_operator(signer.account_id, signer.private_key.clone());
     let body = message.to_string();
     tokio::spawn(async move {
         let mut delay = Duration::from_millis(500);

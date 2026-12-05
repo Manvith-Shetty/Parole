@@ -56,12 +56,15 @@ deploy a second tree from the same deployer.
 The script prints:
 
 ```
-TopRegistry (holds root)              -> MANDATE_REGISTRY_ADDRESS
+Deployed from block                   -> VITE_ENS_FROM_BLOCK
+TopRegistry (holds root)              -> MANDATE_REGISTRY_ADDRESS, VITE_ENS_TOP_REGISTRY
+MandateRegistrar                      -> VITE_ENS_REGISTRAR
 LeashLedger                           -> LEASH_LEDGER
 LeashAccount sub.agent.root (trader)  -> LEASH_ACCOUNT
 ```
 
-and the registries, resolvers, registrar and fixer account.
+and the registries, resolvers and fixer account. If a broadcast stops partway,
+rerun it with `--resume`.
 
 ## 3. Check it from the outside
 

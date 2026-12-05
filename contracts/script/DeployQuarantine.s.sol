@@ -38,6 +38,8 @@ contract DeployQuarantine is LeashTree {
         Net memory n = _net();
         Policy memory p = _policy(n.mainnet);
 
+        (bool shown,) = CONSOLE.staticcall(abi.encodeWithSignature("log(string,uint256)", "Deployed from block", block.number));
+        shown;
         vm.startBroadcast(deployerKey);
         Tree memory t = _build(n, p, a, version);
         vm.stopBroadcast();

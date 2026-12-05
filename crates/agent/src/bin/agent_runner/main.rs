@@ -32,6 +32,7 @@ const AUDIT_WAIT: Duration = Duration::from_secs(30);
 
 struct Runner {
     wallet: Wallet,
+    hcs_operator: Option<Wallet>,
     hedera_network: String,
     providers: Vec<String>,
     mirror_url: String,
@@ -82,10 +83,24 @@ async fn main() -> Result<()> {
     let providers: String =
         get_from_env_unsafe("PROVIDERS").unwrap_or_else(|_| "http://localhost:4021".into());
     let port: u16 = get_from_env_unsafe("RUNNER_PORT").unwrap_or(4030);
+    let hedera_network: String = get_from_env_unsafe("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into());
+    let token: Option<String> = get_from_env_unsafe::<String>("RUNNER_TOKEN").ok().filter(|t| !t.trim().is_empty());
+    anyhow::ensure!(
+        token.is_some() || !hedera_network.contains("mainnet"),
+        "refusing to run on mainnet without RUNNER_TOKEN; anyone who can reach the runner could spend from its wallet"
+    );
+    let hcs_operator = match (
+        get_from_env_unsafe::<String>("HEDERA_OPERATOR_ID"),
+        get_from_env_unsafe::<String>("HEDERA_OPERATOR_KEY"),
+    ) {
+        (Ok(id), Ok(key)) if !id.trim().is_empty() && !key.trim().is_empty() => Some(Wallet::new(&id, &key)?),
+        _ => None,
+    };
 
     let runner = Arc::new(Runner {
         wallet: Wallet::new(&account_id, &private_key)?,
-        hedera_network: get_from_env_unsafe::<String>("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into()),
+        hcs_operator,
+        hedera_network,
         providers: providers
             .split(',')
             .map(|s| s.trim().trim_end_matches('/').to_owned())
@@ -109,9 +124,7 @@ async fn main() -> Result<()> {
                     .unwrap_or_else(|_| "meta-llama/Llama-3.1-8B-Instruct,auto".into());
                 Arc::new(ModelPicker::new("https://router.huggingface.co/v1", Some(token), &spec))
             }),
-        token: get_from_env_unsafe::<String>("RUNNER_TOKEN")
-            .ok()
-            .filter(|t| !t.is_empty()),
+        token,
         busy: Arc::new(Mutex::new(None)),
         autopilot: autopilot::Config::from_env(),
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
