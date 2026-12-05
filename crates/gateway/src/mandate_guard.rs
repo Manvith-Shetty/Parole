@@ -44,6 +44,17 @@ pub async fn gate(
         return error(StatusCode::BAD_REQUEST, "unknown or spent quote id");
     };
 
+    if let Some(violation) = signature_violation(&state, &agent, &quote_id, request.headers()).await {
+        tracing::warn!(%agent, reason = %violation, "agent signature check failed");
+        record_refusal(&state, &agent, &quote_id, amount, &violation);
+        let body = serde_json::json!({
+            "error": violation.to_string(),
+            "blocked_by": violation.node,
+            "violation": violation.reason.kind(),
+        });
+        return (StatusCode::FORBIDDEN, axum::Json(body)).into_response();
+    }
+
     let decision = evaluate(&state, &agent, amount, None, None).await;
     match &decision.violation {
         None => {
@@ -68,6 +79,40 @@ pub async fn gate(
             });
             (StatusCode::FORBIDDEN, axum::Json(body)).into_response()
         }
+    }
+}
+
+fn signer_required(state: &AppState) -> bool {
+    std::env::var("LEASH_REQUIRE_SIGNER").is_ok_and(|v| v == "1" || v == "true")
+        || state.config.network.contains("mainnet")
+}
+
+async fn signature_violation(
+    state: &AppState,
+    agent: &str,
+    quote_id: &str,
+    headers: &axum::http::HeaderMap,
+) -> Option<MandateViolation> {
+    let guard = state.mandate.as_ref()?;
+    let not_signed = |detail: &str| MandateViolation {
+        node: agent.to_owned(),
+        reason: mandate::Violation::NotSigned { detail: detail.to_owned() },
+    };
+    let expected = match guard.signer_of(agent).await {
+        Ok(Some(expected)) => expected,
+        Ok(None) if signer_required(state) => return Some(not_signed("the name has no signer record")),
+        Ok(None) | Err(_) => return None,
+    };
+    let Ok(expected) = expected.parse::<mandate::Address>() else {
+        return Some(not_signed("the signer record isn't an address"));
+    };
+    let Some(signature) = headers.get(mandate::SIGNATURE_HEADER).and_then(|v| v.to_str().ok()) else {
+        return Some(not_signed("no signature sent"));
+    };
+    match mandate::recover_agent(quote_id, agent, signature) {
+        Some(found) if found == expected => None,
+        Some(_) => Some(not_signed("signed by a different key")),
+        None => Some(not_signed("the signature doesn't parse")),
     }
 }
 
@@ -162,6 +207,7 @@ mod tests {
             quarantined: None,
             quarantine_allows: Vec::new(),
             quarantine_max_per_call: 0,
+            signer: None,
         }
     }
 
@@ -237,6 +283,37 @@ mod tests {
             )
             .await
             .unwrap()
+    }
+
+    async fn infer_signed(state: &AppState, quote: &str, agent: &str, signature: Option<&str>) -> Response {
+        let mut builder = Request::builder().method("POST").uri(format!("/v1/infer?quote={quote}&agent={agent}"));
+        if let Some(signature) = signature {
+            builder = builder.header(mandate::SIGNATURE_HEADER, signature);
+        }
+        app(state.clone()).oneshot(builder.body(Body::empty()).unwrap()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_name_with_a_signer_needs_that_keys_signature() {
+        let key = mandate::AgentKey::parse("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d").unwrap();
+        let mock = MockResolver::new();
+        mock.set("root.eth", MandateNode { signer: Some(format!("{:#x}", key.address())), ..healthy_node() });
+        let state = test_state(mock);
+        state.quotes.insert("q1".into(), "hi".into(), 16, 100);
+
+        let unsigned = infer_signed(&state, "q1", "root.eth", None).await;
+        assert_eq!(unsigned.status(), StatusCode::FORBIDDEN);
+        assert_eq!(state.receipts.refusals()[0].violation, "not_signed");
+
+        let other = mandate::AgentKey::parse("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a").unwrap();
+        let wrong = infer_signed(&state, "q1", "root.eth", Some(&other.sign("q1", "root.eth").unwrap())).await;
+        assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+
+        let wrong_quote = infer_signed(&state, "q1", "root.eth", Some(&key.sign("q2", "root.eth").unwrap())).await;
+        assert_eq!(wrong_quote.status(), StatusCode::FORBIDDEN);
+
+        let signed = infer_signed(&state, "q1", "root.eth", Some(&key.sign("q1", "root.eth").unwrap())).await;
+        assert_eq!(signed.status(), StatusCode::OK);
     }
 
     #[tokio::test]

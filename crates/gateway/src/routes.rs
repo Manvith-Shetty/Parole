@@ -459,6 +459,10 @@ pub struct SeedMandateRequest {
     pub quarantine_allows: Vec<String>,
     #[serde(default)]
     pub quarantine_max_per_call: u64,
+    #[serde(default)]
+    pub allowed_assets: Vec<String>,
+    #[serde(default)]
+    pub signer: Option<String>,
 }
 
 pub async fn mandate_seed(
@@ -487,7 +491,7 @@ pub async fn mandate_seed(
         MandateNode {
             budget: body.budget,
             allowed_services: body.allowed_services,
-            allowed_assets: Vec::new(),
+            allowed_assets: body.allowed_assets,
             rate_per_minute: body.rate_per_minute,
             max_per_call,
             expires_at,
@@ -495,6 +499,7 @@ pub async fn mandate_seed(
             quarantined: None,
             quarantine_allows: body.quarantine_allows,
             quarantine_max_per_call: body.quarantine_max_per_call,
+            signer: body.signer,
         },
     );
     Json(serde_json::json!({ "seeded": body.name })).into_response()
