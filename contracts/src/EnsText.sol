@@ -27,6 +27,7 @@ library EnsText {
         uint256 len = 0;
         for (uint256 i = 0; i < s.length; i++) {
             if (s[i] == ".") {
+                require(len > 0 && len < 64, "bad label");
                 out[lenPos] = bytes1(uint8(len));
                 lenPos = i + 1;
                 len = 0;
@@ -35,6 +36,7 @@ library EnsText {
                 len++;
             }
         }
+        require(len > 0 && len < 64, "bad label");
         out[lenPos] = bytes1(uint8(len));
         out[s.length + 1] = 0x00;
     }

@@ -64,7 +64,7 @@ contract LeashTreeForkTest is LeashTree {
         } else {
             vm.prank(0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1);
         }
-        IErc20T(n.usdc).transfer(to, amount);
+        require(IErc20T(n.usdc).transfer(to, amount), "fund");
     }
 
     function _text(address resolver, string memory name, string memory key) internal view returns (string memory) {
@@ -159,7 +159,7 @@ contract LeashTreeForkTest is LeashTree {
     function testMainnetSellIsPriceCheckedByChainlink() public {
         if (!live || !n.mainnet) return;
         IWethT(n.weth).deposit{value: 0.01 ether}();
-        IErc20T(n.weth).transfer(address(t.traderAccount), 0.01 ether);
+        require(IErc20T(n.weth).transfer(address(t.traderAccount), 0.01 ether), "fund weth");
 
         vm.prank(TRADER);
         uint256 got = t.traderAccount.swap(n.apiProxy, n.weth, n.usdc, 0.0001 ether, 1, _sellCall(0.0001 ether));

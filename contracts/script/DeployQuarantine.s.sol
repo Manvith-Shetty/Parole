@@ -15,7 +15,12 @@ interface DeployVm {
 contract DeployQuarantine is LeashTree {
     DeployVm internal constant vm = DeployVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    event Deployed(string what, address at);
+    address internal constant CONSOLE = 0x000000000000000000636F6e736F6c652e6c6f67;
+
+    function _show(string memory what, address at) internal view {
+        (bool ok,) = CONSOLE.staticcall(abi.encodeWithSignature("log(string,address)", what, at));
+        ok;
+    }
 
     function run() external {
         uint256 deployerKey = vm.envUint("DEPLOYER_KEY");
@@ -37,15 +42,15 @@ contract DeployQuarantine is LeashTree {
         Tree memory t = _build(n, p, a, version);
         vm.stopBroadcast();
 
-        emit Deployed("TopRegistry (holds root)", address(t.top));
-        emit Deployed("Registry under root", address(t.rootReg));
-        emit Deployed("Registry under agent.root", address(t.agentReg));
-        emit Deployed("Resolver root", address(t.rRoot));
-        emit Deployed("Resolver agent.root", address(t.rAgent));
-        emit Deployed("Resolver sub.agent.root", address(t.rSub));
-        emit Deployed("MandateRegistrar", address(t.registrar));
-        emit Deployed("LeashLedger", address(t.ledger));
-        emit Deployed("LeashAccount sub.agent.root (trader)", address(t.traderAccount));
-        emit Deployed("LeashAccount agent.root (fixer)", address(t.fixAccount));
+        _show("TopRegistry (holds root)", address(t.top));
+        _show("Registry under root", address(t.rootReg));
+        _show("Registry under agent.root", address(t.agentReg));
+        _show("Resolver root", address(t.rRoot));
+        _show("Resolver agent.root", address(t.rAgent));
+        _show("Resolver sub.agent.root", address(t.rSub));
+        _show("MandateRegistrar", address(t.registrar));
+        _show("LeashLedger", address(t.ledger));
+        _show("LeashAccount sub.agent.root (trader)", address(t.traderAccount));
+        _show("LeashAccount agent.root (fixer)", address(t.fixAccount));
     }
 }
