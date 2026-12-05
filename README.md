@@ -30,102 +30,121 @@ says no, no money moves.
 
 ### What the agents do in this repo
 
-- **Keep an app healthy.** With [Autopilot](#autopilot-three-agents-keep-an-app-running),
+- **Keep an app healthy.** With [Autopilot](#autopilot-three-agents-keep-a-stack-alive),
   one agent watches a small web app, a second works out what broke, and a third
   pays for the repair. Each one has its own limits: the agent that diagnoses
   the problem can't buy repairs, and the one that buys repairs doesn't do the
   diagnosis. If a fix is refused or doesn't work, Autopilot stops and waits for
   a person instead of paying again.
-- **Rent servers.** An agent can [rent a container by the minute](#compute-agents-renting-real-servers)
+- **Rent servers.** An agent can [rent a container by the minute](#compute-agents-renting-real-infrastructure)
   from a plain-English request like "Run a Redis cache for 10 minutes".
   Revoke the agent, and its servers are shut down within seconds.
-- **Buy AI answers.** Agents [pay per token](#paying-for-ai-on-hedera) and pick
+- **Buy AI answers.** Agents [pay per token](#hedera-x402-gated-inference-that-agents-pay-for) and pick
   the cheapest provider they're allowed to use. No API keys or sign-ups.
+- **Trade on Uniswap.** A [trading agent](#trading-on-uniswap) swaps from its own
+  contract account, and every swap is checked against its mandate on chain.
+- **Stop trusting what they read.** The moment an agent reads untrusted text
+  (logs, news, a web page), [Quarantine](#quarantine) shrinks what it may spend
+  and trade until a clean decision is made.
 
 Every one of those payments goes through the same checks and ends up on a
 public record.
 
-It's running on two test networks: Ethereum's **Sepolia** holds the names and
-their rules, and **Hedera** handles the payments and the public record of every
-one of them.
+Ethereum holds the names and their rules (Sepolia, or mainnet with
+[MAINNET.md](MAINNET.md)). **Hedera** handles the payments and the public record
+of every one of them. What changed during ETHGlobal Agentic Markets is listed in
+[CONTINUITY.md](CONTINUITY.md).
 
-## Live on Sepolia (chain id 11155111)
+## Deployments
 
-| What | Address |
+The tree now runs on the **production ENSv2 contracts**, the same ones on
+Ethereum mainnet and Sepolia. One script deploys it on either network:
+[`contracts/script/DeployQuarantine.s.sol`](contracts/script/DeployQuarantine.s.sol)
+(see [contracts/DEPLOY.md](contracts/DEPLOY.md)).
+
+| Network | ENSv2 factory / implementations | Uniswap | Price feed |
+|---|---|---|---|
+| Ethereum mainnet | UserRegistryFactory `0x6B9B…053F`, VerifiableFactory `0x7751…30D2`, UserRegistry `0x3269…E2df`, PermissionedResolver `0x565b…57C5` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x2361…De85` | Chainlink ETH/USD `0x5f4e…8419` |
+| Sepolia | VerifiableFactory `0xDa70…2991`, UserRegistry `0x0822…a126`, PermissionedResolver `0x115e…2b2C` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x7E4f…43f3` | none (sells need a feed) |
+
+Full addresses are in [`contracts/script/LeashTree.sol`](contracts/script/LeashTree.sol).
+
+The September tree (registry `0x51d3…7838` on Sepolia) was built on the ENSv2
+beta, whose resolvers had a `text(bytes32,string)` getter. The production
+resolvers only answer `resolve(name, data)`, so the current code reads the new
+tree, not that one. It stays on chain as the record of what was built before.
+
+## ENSv2 features used
+
+| Feature | Where |
 |---|---|
-| L1 registry (holds `root`) | [`0x51d32dfa5baf7e3e1d718fdd37d0c346c5ba7838`](https://sepolia.etherscan.io/address/0x51d32dfa5baf7e3e1d718fdd37d0c346c5ba7838) |
-| L2 registry (holds `agent`) | [`0xec8F768460DD212Fc83d47B048045EB6b6B13097`](https://sepolia.etherscan.io/address/0xec8F768460DD212Fc83d47B048045EB6b6B13097) |
-| L3 registry (holds `sub`) | [`0x1189D5A05e60F7144b40b5F0FA144d1e2B695CF8`](https://sepolia.etherscan.io/address/0x1189D5A05e60F7144b40b5F0FA144d1e2B695CF8) |
-| `MandateRegistrar` | [`0x33699c74f777c581db3b9c7079d87b778cae2312`](https://sepolia.etherscan.io/address/0x33699c74f777c581db3b9c7079d87b778cae2312) |
-| Tree | `root` → `agent.root` → `sub.agent.root` (100000 / 50000 / 10000 budget, +90d / +60d / +30d), plus `pay.agent.root` (alias, below) and `gift.agent.root` (transferable, locked, below) |
-| Resolvers | r1 [`0xC6d4…25dF`](https://sepolia.etherscan.io/address/0xC6d444C4c117e2405Ed91df8b822b130898F25dF) · r2 [`0x761b…c01d`](https://sepolia.etherscan.io/address/0x761b4C406b7dFa4BF0c42C73852664A19134C01D) · r3 [`0xFC7c…5B62`](https://sepolia.etherscan.io/address/0xFC7C820Cf6e2aE1D686278AC6479407201735B62) · r5 [`0x8f3b…B61a`](https://sepolia.etherscan.io/address/0x8f3b0037f97681e8674792f7f0ee185ee807b61a) (one resolver per name) |
-| Policy | root + `agent.root`: `inference,compute,ops`; `sub.agent.root`: `inference`-only ([root tx](https://sepolia.etherscan.io/tx/0x039e6a63ad9d736c7b5f77529d49790b13a579393904ee808a3cd1785e3c7d36), [agent tx](https://sepolia.etherscan.io/tx/0x209feb994fef785d812250182d37587e073d1f79f688b53420279891ddfbff1f)) |
-
-Verify without a wallet: `cast call $L3 'getResolver(string)(address)' sub`,
-`cast call $L1 'getSubregistry(string)(address)' root`, or run the live test below.
-
-## ENSv2 features, mapped to the track
-
-| Brief asks | Where it lives on-chain |
-|---|---|
-| Own subname registries, own rules | L1/L2/L3 UserRegistry proxies + `MandateRegistrar` (subset-enforced minting) |
-| EAC delegation (edit-only-certain-keys) | ops account holds `ratePerMinute`-only on `sub.agent.root` — its `budget` write reverts; both legs reproducible free via `cast call --from` |
-| Subnames own their data | one Permissioned Resolver per name (r1/r2/r3/r5) |
-| Record aliasing | `pay.agent.root` shares `agent.root`'s records ([mint](https://sepolia.etherscan.io/tx/0xb484cf91436a7e7fdccb6e55a84539b6d7a7fbac349bfb78c935a8e28ae98352), [alias](https://sepolia.etherscan.io/tx/0x17aa47a26e6769d27f50f3b3cac9cb9f1e11d8964c9a3380ab2ee1e7e05d4bc8)) — `resolve()` returns the parent's budget with nothing seeded on `pay` |
-| Transferable vs locked spectrum | `gift.agent.root`: transfer-inclusive bitmap, budget `500`, text records permanently locked ([lock tx](https://sepolia.etherscan.io/tx/0x528a38781b0d7a1e716f47ae12876707751cbabbd159a57f520d994e04c54525)) — even the ex-admin's write reverts; mandates stay non-transferable |
-| Expiring, revocable | +90/+60/+30d expiries; one-`unregister` kill switch darkens the whole tree (demo step 5) |
-| AI agents as namespaces | the autopilot trio below, each under its own mandate |
+| Own subname registries, own rules | three UserRegistry proxies plus `MandateRegistrar`, which mints a child only inside its parent's budget and expiry, and only for the owner or a named minter |
+| Per-key access control | the watcher holds a setter role for the `quarantined` key only (`grantSetterRoles`). Its write to `budget` or `swapBudget` reverts |
+| Subnames own their data | one PermissionedResolver per name, records seeded in its `initialize` call |
+| Reading through `resolve` | gateway, ledger and dashboard all read text records via `resolve(dnsName, text(...))` |
+| Expiring, revocable | per-name expiries. One `unregister` of `root` takes the whole tree dark, for payments and swaps alike |
+| AI agents as namespaces | each agent (diagnoser, repairer, trader) acts under its own name |
 
 Known gap: the tree is standalone, not mounted under the ENS root, so the
-Universal Resolver and wildcard resolution can't reach it (`resolve()` reverts
-`ResolverNotFound`) — mounting is the roadmap, not the demo.
+Universal Resolver can't reach it. Leash walks its own registries.
 
 ## How it works
 
-- **`contracts/src/MandateRegistrar.sol`** — `registerChild` enforces `child.budget ≤
-  parent.budget` (live resolver text read) and `child.expiry ≤ parent.expiry` (live
-  registry read), then mints with a bitmap that omits transfer roles. Parent bindings
-  are owner-set once, so callers can never substitute a richer parent. 8/8 forge tests.
-- **`contracts/script/DeployMandate.s.sol`** — one broadcast: 3 UserRegistry proxies +
-  3 per-name resolver proxies via the Verifiable Factory, registrar auth, tree minting,
-  hierarchy wiring (`setSubregistry`/`setParent`), record seeding, single-key ops delegation.
-- **`crates/mandate`** — `MandateGuard` walks the ancestor chain fresh on every payment;
-  `EnsResolver` walks down real `getSubregistry` pointers (no hardcoded levels) and maps
-  expired-but-registered names to lapsed nodes so the guard reports *Expired*, not missing.
-- **`crates/gateway`** — x402-gated inference; `MANDATE_MODE=mock` (seeded in-memory tree),
-  `=ens` (this deployment), `=off`. HCS receipts + scheduled drip when Hedera keys set.
+- **`contracts/src/MandateRegistrar.sol`**: `registerChild` enforces `child.budget ≤
+  parent.budget` (read live through the parent's resolver) and `child.expiry ≤
+  parent.expiry`, checks the target registry really is the parent's subregistry,
+  and mints with a bitmap that omits transfer roles.
+- **`contracts/src/LeashLedger.sol`**: walks the tree on chain for a swap and
+  charges `swapBudget` at every ancestor; refuses on quarantine, unknown assets,
+  per-call and total limits, and expiry, naming the blocking ancestor.
+- **`contracts/src/LeashAccount.sol`**: the trading agent's account. The agent's
+  key can only call `swap`. Each swap is checked on its balance changes, not on
+  the calldata, so any Uniswap route works, and nothing but the input token may
+  leave. Sells are valued with Chainlink and capped by `maxLossBps`.
+- **`contracts/src/EnsText.sol`**: reads text records the production way.
+- **`contracts/script/LeashTree.sol`**: the shared builder behind the deploy
+  script and the fork tests, with per-chain addresses and limits.
+- **`crates/mandate`**: `MandateGuard` walks the ancestor chain fresh on every
+  payment; `EnsResolver` follows real `getSubregistry` pointers;
+  `EnsQuarantiner` writes the `quarantined` record with the watcher key.
+- **`crates/gateway`**: x402-gated services; `MANDATE_MODE=ens`, `mock` (seeded
+  in-memory tree, refused on mainnet) or `off`. HCS receipts and refusals.
+- **`crates/agent`**: the CLI buyer and the runner (paid runs, Autopilot, the
+  trading agent, quarantine).
 
 ## Run it
 
 ```sh
-cargo test --workspace          # all green (needs protoc for hedera-proto build)
-cd contracts && forge test      # registrar unit tests
-
-# Live tree check (needs any Sepolia RPC + the L1 address above):
-LEASH_RPC_URL=... LEASH_TOP_REGISTRY=0x51d32...ba7838 LEASH_LEAF=sub.agent.root \
-  cargo test -p mandate --test live_sepolia -- --ignored --nocapture
-# expect: live chain ok: ["root", "agent.root", "sub.agent.root"]
-
-# Gateway against the live tree:
-MANDATE_MODE=ens SEPOLIA_RPC_URL=... MANDATE_REGISTRY_ADDRESS=0x51d32...ba7838 \
-  cargo run -p gateway
+cargo test --workspace
+cd contracts && forge test
+forge test --match-contract LeashTreeFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
-Redeploy from scratch: fill `SEPOLIA_RPC_URL` + `DEPLOYER_KEY` (testnet only, never
-commit) and follow `contracts/DEPLOY.md`.
+Against a deployed tree:
+
+```sh
+LEASH_RPC_URL=$ETH_RPC_URL LEASH_TOP_REGISTRY=0x... LEASH_LEAF=sub.agent.root \
+  cargo test -p mandate --test live_sepolia -- --ignored --nocapture
+
+MANDATE_MODE=ens ETH_RPC_URL=... MANDATE_REGISTRY_ADDRESS=0x... cargo run -p gateway
+```
+
+Environment templates: `crates/*/.env.example` (testnet) and
+`crates/*/.env.mainnet.example`.
 
 ## Hedera: x402-gated inference that agents pay for
 
-A real service on Hedera testnet, sold per token over x402 and settled by the
-**Blocky402** facilitator in **USDC (HTS `0.0.429274`)**. There are no API keys,
+A real service on Hedera, sold per token over x402 and settled by the
+**Blocky402** facilitator in **USDC** (HTS `0.0.429274` on testnet,
+`0.0.456858` on mainnet). There are no API keys,
 no accounts and no subscriptions: an agent discovers providers, prices its
 prompt with each one, pays the cheapest, and gets served. Before a price is
 ever named, the gateway checks the agent's ENS mandate and every parent above it.
 
 | What | Value |
 |---|---|
-| Network | Hedera testnet (`hedera:testnet`), x402 v2 `exact` scheme |
-| Facilitator | `https://api.testnet.blocky402.com`, which also pays the Hedera network fee |
+| Network | Hedera testnet (`hedera:testnet`) or mainnet (`HEDERA_NETWORK=mainnet`), x402 v2 `exact` scheme |
+| Facilitator | `https://api.testnet.blocky402.com` (mainnet: `https://api.blocky402.com`), which also pays the Hedera network fee |
 | Settlement asset | USDC, HTS token [`0.0.429274`](https://hashscan.io/testnet/token/0.0.429274), 6 decimals |
 | Provider payee | [`0.0.10492140`](https://hashscan.io/testnet/account/0.0.10492140) |
 | Shared agent wallet (payer) | [`0.0.10499031`](https://hashscan.io/testnet/account/0.0.10499031) |
@@ -140,7 +159,7 @@ flowchart LR
   R -- "quote + /v1/authorize" --> A[provider A :4021<br/>inference]
   R -- "quote + /v1/authorize" --> B[providers B, C :4022-4023<br/>inference]
   R -- "quote + /v1/authorize" --> D[provider D :4024<br/>compute]
-  A & B & D -- "policy engine" --> ENS[(ENSv2 tree<br/>Sepolia)]
+  A & B & D -- "policy engine" --> ENS[(ENSv2 tree<br/>Ethereum)]
   A & B & D -- "verify + settle" --> F[Blocky402]
   F -- "USDC transfer" --> H[(Hedera testnet)]
   A & B & D -- "announce / receipt / refusal" --> T[(HCS topic)]
@@ -181,7 +200,7 @@ sequenceDiagram
   Ag->>G: GET /.well-known/x402, POST /v1/quote
   G-->>Ag: quote (amount in USDC, per token)
   Ag->>G: POST /v1/infer?quote=…&agent=sub.agent.root
-  Ag->>G: POST /v1/authorize (dry run: six checks, every node)
+  Ag->>G: POST /v1/authorize (dry run: every check, every node)
   G-->>Ag: APPROVED or DENIED + checklist
   G->>M: walk sub.agent.root → agent.root → root again, on the real request
   alt any check fails on any node
@@ -224,24 +243,27 @@ Both payer and payee must be associated with the USDC token first
 ### The policy engine
 
 Leash decides; the agent only asks. Before any price is named, the gateway's
-policy engine (`crates/mandate`, `MandateGuard::evaluate`) walks the agent's
-ENS chain root to leaf and runs six deterministic checks against every node:
+policy engine (`crates/mandate`, `MandateGuard`) walks the agent's ENS chain
+root to leaf and runs these checks against every node:
 
 | Check | Rule |
 |---|---|
-| Agent active | The name resolves in the tree |
-| Within authority | `budget` ≥ what the node's whole subtree has already spent + this payment. Spending is replayed from the HCS receipts, so it counts across every provider and survives restarts |
-| Within per-request limit | amount ≤ `maxPerCall` |
-| Service permitted | the provider's category (`SERVICE_CATEGORY`) is in `allowedServices` |
-| Asset permitted | the payment asset is in `allowedAssets`, or, without that record, is the asset budgets are denominated in (`MANDATE_ASSET`, USDC) |
+| Agent active | the name resolves in the tree |
+| Signed by the agent | when the name has a `signer` record (always on mainnet), the request carries that key's signature over `leash:{quote}:{agent}` |
 | Not expired or revoked | the node's ENS expiry is in the future |
+| Not quarantined | if `quarantined` is set, only `quarantineAllows` services pass, up to `quarantineMaxPerCall` |
+| Service permitted | the provider's category is in `allowedServices` |
+| Asset permitted | the payment asset is in `allowedAssets` (or is the budget asset) |
+| Within authority | `budget` ≥ the subtree's spend so far, payments in flight, and this payment. Spend is replayed from HCS, so it counts across providers and restarts |
+| Within per-request limit | amount ≤ `maxPerCall` |
+| Within rate | spend in the last 60 seconds plus this payment ≤ `ratePerMinute` |
 
-`POST /v1/authorize` runs the same evaluation without paying or recording
-anything; the dashboard's policy simulator and the agent's "Authorize" step
-both use it. A refusal on `/v1/infer` returns the full checklist in its `403`
-and is published to HCS. `ratePerMinute` is recorded but not enforced yet.
-Known gap: two payments authorized at the same instant can both fit; each is
-still capped by `maxPerCall`, and the next check sees both.
+`POST /v1/authorize` runs the same evaluation without paying; `GET /v1/spent`
+shows what each name has spent. A refusal on `/v1/infer` returns the full
+checklist in its `403` and is published to HCS. If the chain can't be read,
+the answer is "unavailable", not "revoked", and nothing is paid. Payments that
+are approved but not yet settled are held against the budget, so two at once
+can't both slip through.
 
 ### Discovery
 
@@ -278,10 +300,10 @@ out credentials. `scripts/demo-providers.sh` starts one as `leash-compute`
    ("Add 5 min" on Services → Running now); only the paying agent can extend.
 
 Endpoints on a compute broker: `POST /v1/quote` with `{ job }`, the same gated
-`/v1/infer`, `GET /v1/resources`, `POST /v1/resources/{id}/stop` (the owner's
-kill switch; unauthenticated, so localhost only). Known gap: a container starts
-before settlement completes, so a settlement that fails after a successful
-start leaves it running until its deadline.
+`/v1/infer`, `GET /v1/resources`, and `POST /v1/resources/{id}/stop` (the
+owner's kill switch, which needs `ADMIN_TOKEN`). Payment settles before the
+container starts, and a container whose agent is quarantined away from
+`compute` is torn down like a revoked one.
 
 To let an agent buy compute, add `compute` to its `allowedServices` and every
 parent's (only the deployer can write records):
@@ -340,6 +362,54 @@ Runner endpoints: `GET /v1/autopilot` (state, incidents), `POST /v1/autopilot`
 `AUTOPILOT_{DETECT,DIAGNOSE,FIX}_AGENT` and `OPS_PROVIDER` override the defaults.
 One incident costs about $0.0013: a diagnosis (~$0.0008) and one repair.
 
+## Quarantine
+
+An agent that reads untrusted text can be steered by it. Leash treats that as
+a change of authority, not a prompt problem: before an agent reads logs, news
+or anything else from outside, a **watcher** key writes `quarantined` on its
+ENS name (with where the text came from). From then on, at that name and every
+name under it:
+
+- only the services in `quarantineAllows` can be bought, up to
+  `quarantineMaxPerCall` (it can still pay to think, but not to act)
+- swaps are capped at `quarantineSwapMaxPerCall` by `LeashLedger` on chain
+- the record is cleared (`0`) only after a decision made from trusted data
+
+The watcher can write `quarantined` and nothing else, so it can freeze an
+agent but never raise a limit. If the quarantine write fails, the tainted step
+is skipped, never run with full authority. Every quarantine and every clear is
+also published to the HCS topic (`leash.quarantine.v1`: agent, reason, why,
+and the Ethereum transaction that wrote it), so the Hedera trail shows when an
+agent lost authority and when it got it back.
+
+In Autopilot, the logs are untrusted: the diagnoser is quarantined before it
+reads them, a plan written from them can't buy repairs, and a clean diagnosis
+from structured health alone decides what is bought. The `poison-logs` chaos
+scenario writes an injection into the logs and then kills the cache, so you
+can watch the injected repair get dropped.
+
+## Trading on Uniswap
+
+The trading agent (`POST /v1/trade` on the runner, or the dashboard's Trading
+page) gets its price from the Uniswap Trading API, reads news as untrusted
+(quarantine first), buys a decision over x402 on Hedera, and sends the swap
+from its `LeashAccount`:
+
+1. the API returns calldata for the approval proxy (`x-permit2-disabled`)
+2. the runner simulates it; a ledger refusal is still sent, so it is visible
+   on chain with its reason
+3. `LeashAccount` approves exactly the amount, makes the call, resets the
+   approval to 0, and checks the balances moved as promised
+4. `LeashLedger` charges every ancestor and refuses anything over a limit,
+   quarantined, or in an asset the tree doesn't allow
+
+Needs `UNISWAP_API_KEY`, `TRADER_KEY`, `LEASH_ACCOUNT`, `LEASH_LEDGER` and
+`ETH_RPC_URL`; `UNISWAP_CHAIN_ID` is `11155111` or `1`. `TRADE_MAX_USDC` caps
+any single trade. Integration code: [`crates/agent/src/uniswap.rs`](crates/agent/src/uniswap.rs),
+[`crates/agent/src/bin/agent_runner/trader.rs`](crates/agent/src/bin/agent_runner/trader.rs),
+[`contracts/src/LeashAccount.sol`](contracts/src/LeashAccount.sol). Feedback for
+Uniswap is in [FEEDBACK.md](FEEDBACK.md).
+
 ## Demo (≤5 min), all from the dashboard
 
 1. **Overview**: the tree, the shared wallet's USDC balance, the HCS trail.
@@ -361,9 +431,14 @@ One incident costs about $0.0013: a diagnosis (~$0.0008) and one repair.
    model, which names the cache (not the API) as the cause; `agent.root` pays
    for `start cache`; the watcher confirms and the page shows the time to fix.
    Before `ops` is granted, the repair is denied and autopilot pauses.
-7. **Activity**: the whole trail, replayed from HCS.
-8. **Agents**: the ENS extras are on-chain and badged — `pay.agent.root` (alias
-   of `agent.root`, shares its records), `gift.agent.root` (transferable,
-   records locked forever). Open either for resolver links and tx hashes.
+7. **Poison the logs**: the injection lands in the logs, the diagnoser is
+   quarantined before reading them, the injected repair is refused, and the
+   clean diagnosis fixes the cache.
+8. **Trade**: a small swap passes; a swap after a quarantine is cut down to
+   `quarantineSwapMaxPerCall` and refused on chain, with the reason on Etherscan.
+9. **Activity**: the whole trail, replayed from HCS.
 
-Budgets are the `budget/allowedServices/ratePerMinute/maxPerCall` text records.
+Mandates are text records: `budget`, `maxPerCall`, `ratePerMinute`,
+`allowedServices`, `allowedAssets`, `swapBudget`, `swapMaxPerCall`,
+`quarantined`, `quarantineAllows`, `quarantineMaxPerCall`,
+`quarantineSwapMaxPerCall`, `signer`.

@@ -11,7 +11,8 @@ on the `agentic-markets` branch. The full diff is
 September's Leash made an agent ask a gateway before it paid. The new Leash takes
 an agent's power to pay **and to trade** away the moment it reads something it
 shouldn't trust, and the check now runs where the money actually moves: in the
-agent's own trading account on Sepolia and in every payment check on Hedera.
+agent's own trading account on Ethereum and in every payment check on Hedera. It now
+runs on the production ENSv2 contracts and is ready for Ethereum and Hedera mainnet.
 
 ## Before (September 2026)
 
@@ -44,21 +45,46 @@ and nothing stopped an agent acting on text it had read from outside.
 | **LeashAccount target allowlist**: Universal Routers via one-block Permit2, the Uniswap API proxy via an exact approval reset to 0 in the same transaction | `contracts/src/LeashAccount.sol` | built, fork-tested through the real proxy and Universal Router 2.1.2 |
 | **Trading agent**: Uniswap quotes as trusted market data, news as untrusted text (quarantine first), a decision bought over x402 on Hedera, the trade sent from its LeashAccount on Sepolia (refusals are mined so they're visible), then a clean prices-only decision | `crates/agent/src/bin/agent_runner/trader.rs`, `POST /v1/trade` | built, unit-tested; live run pending keys |
 
-### Test results so far
+### Hardening and mainnet (second half of the event)
 
-- `forge test`: 24 unit tests for LeashAccount/LeashLedger, all passing (including quarantine shrinking,
-  the proxy's exact approval, unknown targets refused, only the owner sets targets).
-- `forge test --fork-url $SEPOLIA_RPC_URL --match-contract LeashForkTest`: 8 tests against real Sepolia
-  contracts (ENSv2 factory, Circle USDC, Permit2, Universal Router 2.0 and 2.1.2, the Uniswap API proxy,
-  the 0.05% USDC/WETH pool), all passing: real swaps through the router and through the API proxy,
-  over-limit refusal, watcher quarantine and clear, watcher can't raise the budget, revoking `root`, expiry.
-- `cargo test --workspace`: mandate 22, gateway 20, runner 13, agent library 9, all passing.
-- `script/DeployQuarantine.s.sol` simulated on a Sepolia fork: about 12M gas.
-- `cargo test -p mandate -p gateway`: 21 + 20 passing, including the new quarantine checks (a quarantined
-  leaf is refused with its reason kept, a quarantined ancestor blocks every child and is named first, clearing
-  with `0` restores spending, expiry outranks quarantine) and the watcher's name hashing and key parsing.
-- The September tests still pass (8 registrar tests + the fork test).
+| Piece | Where | Status |
+|---|---|---|
+| **Port to production ENSv2** (the API now live on Ethereum mainnet and Sepolia): `resolve(name, text(...))` reads, `setText(bytes name, ...)` writes, records seeded at resolver creation, watcher delegation with `grantSetterRoles` | `contracts/src/EnsText.sol`, `contracts/script/LeashTree.sol`, `crates/mandate/src/ens.rs`, `quarantine.rs`, `frontend/src/lib/live` | built, fork-tested on Sepolia and mainnet, Rust reader and watcher tested against a deployed tree on a Sepolia fork |
+| **One deploy script for Sepolia and mainnet**, addresses and limits picked by chain id, small limits on mainnet | `contracts/script/DeployQuarantine.s.sol` | dry-run on mainnet: 13.6M gas |
+| **Payments bound to the agent's key**: a `signer` record per name; the runner signs `leash:{quote}:{agent}` and the gateway checks it (always on mainnet) | `crates/mandate/src/signing.rs`, `crates/gateway/src/mandate_guard.rs` | built, tested |
+| **No double spend under concurrency**: approved payments are held against every ancestor's budget until settled or released | `crates/gateway/src/ledger.rs` | built, tested |
+| **`ratePerMinute` enforced** from the last 60 seconds of consensus-timestamped spend | `crates/mandate/src/guard.rs` | built, tested |
+| **Fail closed**: an unreadable chain means "unavailable" (never "revoked", never paid); a failed quarantine write skips the tainted step | `guard.rs`, `autopilot.rs`, `trader.rs` | built, tested |
+| **Admin token** on container stop, chaos and mock-mandate routes; required on mainnet; never shipped in the dashboard bundle | `crates/gateway/src/routes.rs`, `frontend` | built |
+| **Price-checked sells**: Chainlink feed per asset, `maxLossBps`, stale-price refusal; only the input token may leave the account | `contracts/src/LeashAccount.sol` | built, 31 unit tests, mainnet fork sell test |
+| **Registrar locked down**: only the owner or a named minter can mint, and only into the parent's real subregistry | `contracts/src/MandateRegistrar.sol` | built, tested |
+| **Quarantines on HCS** (`leash.quarantine.v1`): who, why, and the Ethereum tx, published by the runner | `crates/agent/src/bin/agent_runner/taint.rs` | built, message unit-tested; live publish needs Hedera keys |
+| **Hedera mainnet ready**: USDC `0.0.456858`, Blocky402 mainnet facilitator, mainnet mirror, all picked from `HEDERA_NETWORK`; mock mandates refused on mainnet | `crates/gateway/src/env.rs`, `main.rs` | built |
+| **Mainnet runbook** and env templates | `MAINNET.md`, `crates/*/.env.mainnet.example` | written |
+
+### Test results
+
+- `forge test`: 10 registrar and 31 LeashAccount/LeashLedger unit tests, all passing.
+- `forge test --match-contract LeashTreeFork --fork-url <rpc>`: 8 of 8 on a **mainnet** fork and 8 of 8
+  on a Sepolia fork. Each run builds the full tree on the live ENSv2 contracts and checks live records,
+  the watcher's single-key grant, the registrar refusing strangers and richer children, a real buy through
+  the Uniswap API proxy and Universal Router 2.1.2 (allowance back to 0), quarantine shrinking trades on
+  chain, a Chainlink-priced sell on mainnet, and one `unregister` stopping all trading.
+- `cargo test --workspace`: mandate 27, gateway 24 + 1, runner 15, agent library 9, others 6, all passing.
+- `cargo test -p mandate --test live_sepolia -- --ignored` against a tree deployed by `DeployQuarantine`
+  on a Sepolia fork: the guard walks `root → agent.root → sub.agent.root`, and the watcher quarantines
+  and clears the leaf through the real resolver.
 
 ## Roadmap after the hackathon
 
-To be filled in as the remaining pieces land.
+1. **Mainnet launch** following `MAINNET.md`: deploy the tree, fund small balances, run the first paid
+   request, trade and quarantine at the smallest amounts.
+2. **One Hedera account per agent** instead of a shared wallet, with HTS allowances from a treasury, so
+   a leaked runner can't move more than one agent's allowance.
+3. **Watcher as a Hedera scheduled transaction**: clear a quarantine automatically after a set time
+   unless renewed, so a stuck watcher can't freeze an agent forever.
+4. **Mount the tree under a real `.eth` name** so the Universal Resolver and other ENS apps can read
+   mandates.
+5. **Signed Uniswap quotes or a TWAP check** so sells work on chains with no Chainlink feed.
+6. **Mandates for more rails**: the same `LeashLedger` check for other DEX routers and for x402 on EVM
+   chains.
