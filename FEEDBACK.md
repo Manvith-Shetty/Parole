@@ -1,0 +1,62 @@
+# Uniswap developer feedback
+
+From building Leash's trading agent at ETHGlobal Agentic Markets (Dec 2026). The agent trades from
+`LeashAccount`, a smart-contract account that enforces the agent's spending mandate on every swap
+(`contracts/src/LeashAccount.sol`). It gets its calldata from the Uniswap Trading API
+(`crates/agent/src/uniswap.rs`) and executes on Sepolia.
+
+Everything below happened while building. Items marked *(not yet verified live)* are from reading
+docs and the OpenAPI spec, before we had an API key.
+
+## What worked well
+
+- **The OpenAPI spec at `https://trade-api.gateway.uniswap.org/v1/api.json`** was the most reliable
+  reference. Field-level descriptions (`QuoteOutput.minimumAmount`, `permitData` being nullable,
+  `swapTransaction` only for CLASSIC without an embedded permit) answered questions the guides didn't.
+- **The no-Permit2 workflow (`x-permit2-disabled`)** is exactly what a contract swapper needs: a
+  contract can't sign EIP-712 messages, but it can approve. Having one proxy address across chains
+  (`0x0000000085E102724e78eCd2F45DC9cA239Affad`) made it easy to put on an allowlist.
+- **Testnet support** (Sepolia, Unichain Sepolia, Base Sepolia) let us test against real deployed
+  contracts and real liquidity instead of mocks.
+- **`protocols: ["V2","V3","V4"]`** to keep routing on AMMs is clear and documented.
+
+## Friction we hit
+
+1. **Universal Router 2.1.2 changed the `V3_SWAP_EXACT_IN` input, and nothing surfaced it except a
+   revert.** Encoding `(recipient, amountIn, amountOutMin, path, payerIsUser)` as we would for the
+   older router (`0x3A9D…F98b` on Sepolia) makes 2.1.2 (`0x7E4f…043f3`) revert with
+   `SliceOutOfBounds()`. It works once an extra trailing `uint256[]` is appended. We found this by
+   trial on a fork (`contracts/test/LeashFork.t.sol`, `testRealSwapThroughRouter212Directly`). A
+   line in the supported-chains or Universal Router docs ("2.1.x adds a field to V2/V3 swap inputs")
+   would have saved an hour. A decoded error name in the API's simulation errors would also help.
+2. **The approval proxy's `execute` arguments aren't documented.** We read the selector from bytecode
+   (`execute(address,address,uint256,bytes,bytes[],uint256)`) and found from a failing trace that the
+   first address is the router and the second is the token. With the order reversed it reverts
+   `TRANSFER_FROM_FAILED` from inside the router, which points in the wrong direction. This only matters
+   for people building or checking the calldata themselves (auditors, account contracts), but it's
+   exactly what a security-minded integrator does.
+3. **The no-Permit2 flow defaults to a standing unlimited approval.** The docs say so honestly
+   ("Traditional ERC-20 approvals … grant persistent unlimited token allowances"). For agents this
+   is the risky part: an agent's key or code going wrong shouldn't leave an unlimited allowance behind.
+   `LeashAccount` approves exactly the trade's amount, makes the one call, and sets the approval back
+   to 0 in the same transaction (`_allow` in `LeashAccount.sol`; fork test
+   `testRealSwapThroughTheApiProxy` checks the allowance is 0 after). It would help if the API could
+   say this pattern is supported, or return the exact amount the proxy will pull next to the calldata.
+4. **Two documentation URLs didn't work for us:** `https://api-docs.uniswap.org/` failed DNS
+   resolution, and the API reference pages (`/docs/api-reference/aggregator_quote`,
+   `create_swap_transaction`, `check_approval`) returned 404 on the Markdown (`llms.mdx`) path that the
+   other docs pages redirect to. Tools and agents that read docs as Markdown hit this.
+5. **Contract swappers and `permitData`** *(not yet verified live)*: the docs don't say whether an
+   existing on-chain Permit2 allowance (Permit2 → router) makes `/quote` return `permitData: null`.
+   For contract accounts that's the deciding question between the Permit2 and proxy routes. A sentence
+   on what counts as "already holds a valid permit" would settle it.
+
+## Suggestions
+
+- A short "smart-contract swapper" guide: no-Permit2 header, proxy address, the exact-approval
+  pattern, and how to check the returned `to` against an allowlist.
+- Document the Universal Router input changes per version next to the router addresses.
+- Return the token amount the proxy will pull (or the decoded command list) alongside `/swap`
+  calldata, so an account can check it without decoding.
+
+The Uniswap Developer Feedback Form will link to this file.
