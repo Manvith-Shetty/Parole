@@ -35,6 +35,14 @@ impl MockResolver {
         }
     }
 
+    /// Sets or clears `name`'s quarantine, as writing its `quarantined`
+    /// record would on the real registry. `None` clears it.
+    pub fn quarantine(&self, name: &str, reason: Option<&str>) {
+        if let Some(node) = self.lock().get_mut(name) {
+            node.quarantined = reason.and_then(crate::resolver::quarantine_reason);
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, MandateNode>> {
         self.nodes
             .lock()

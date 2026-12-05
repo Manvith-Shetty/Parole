@@ -38,6 +38,9 @@ pub enum Violation {
     ServiceNotPermitted { service: String },
     /// This node doesn't allow paying in this asset.
     AssetNotPermitted { asset: String },
+    /// This node is quarantined: something it (or an agent under it) read
+    /// came from outside the owner's tree, so it may not spend until cleared.
+    Quarantined { reason: String },
 }
 
 impl Violation {
@@ -52,6 +55,7 @@ impl Violation {
             Self::OverPerCallLimit { .. } => "over_per_call_limit",
             Self::ServiceNotPermitted { .. } => "service_not_permitted",
             Self::AssetNotPermitted { .. } => "asset_not_permitted",
+            Self::Quarantined { .. } => "quarantined",
         }
     }
 
@@ -96,6 +100,9 @@ impl std::fmt::Display for MandateViolation {
             }
             Violation::AssetNotPermitted { asset } => {
                 write!(f, "{node}'s policy does not permit paying in {asset}")
+            }
+            Violation::Quarantined { reason } => {
+                write!(f, "{node} is quarantined ({reason})")
             }
         }
     }
@@ -283,6 +290,7 @@ impl<R: MandateResolver> MandateGuard<R> {
             let unresolvable = violation.reason == Violation::Unresolvable;
             let mut checks = vec![
                 fail_or_pass("active", "Agent active", unresolvable.then_some(&violation)),
+                skipped("quarantine", "Not quarantined"),
                 skipped("authority", "Within authority"),
                 skipped("per_call", "Within per-request limit"),
                 skipped("service", "Service permitted"),
@@ -311,6 +319,23 @@ impl<R: MandateResolver> MandateGuard<R> {
         };
 
         let expiry = first(&|_, n| (n.expires_at <= now).then_some(Violation::Expired));
+        // Root first: a quarantined ancestor is named before a quarantined leaf,
+        // because clearing the leaf alone wouldn't let it spend.
+        // Quarantine shrinks rather than freezes: a quarantined node still
+        // passes a request for a service in its `quarantineAllows`, up to its
+        // `quarantineMaxPerCall`.
+        let quarantine = chain.iter().rev().find_map(|(name, n)| {
+            let reason = n.quarantined.as_ref()?;
+            let still_allowed = request.service.as_ref().is_some_and(|service| {
+                n.quarantine_allows.iter().any(|s| s.eq_ignore_ascii_case(service))
+            }) && request.amount <= n.quarantine_max_per_call;
+            (!still_allowed).then(|| MandateViolation {
+                node: name.clone(),
+                reason: Violation::Quarantined {
+                    reason: reason.clone(),
+                },
+            })
+        });
         let authority = first(&|name, n| {
             let used = spent.get(name).copied().unwrap_or(0);
             if request.amount > n.budget {
@@ -354,6 +379,7 @@ impl<R: MandateResolver> MandateGuard<R> {
 
         let checks = vec![
             fail_or_pass("active", "Agent active", None),
+            fail_or_pass("quarantine", "Not quarantined", quarantine.as_ref()),
             fail_or_pass("authority", "Within authority", authority.as_ref()),
             fail_or_pass("per_call", "Within per-request limit", per_call.as_ref()),
             if request.service.is_some() {
@@ -369,9 +395,15 @@ impl<R: MandateResolver> MandateGuard<R> {
             fail_or_pass("expiry", "Authority not expired or revoked", expiry.as_ref()),
         ];
 
-        // What's being bought is decided before how much: a forbidden service
-        // is the reason, even when it's also too expensive.
-        let violation = expiry.or(service).or(asset).or(authority).or(per_call);
+        // Whether the agent may spend at all comes first (expired, then
+        // quarantined), then what's being bought, then how much: a forbidden
+        // service is the reason, even when it's also too expensive.
+        let violation = expiry
+            .or(quarantine)
+            .or(service)
+            .or(asset)
+            .or(authority)
+            .or(per_call);
         Decision {
             checks,
             path,
@@ -424,6 +456,9 @@ mod tests {
             max_per_call: budget,
             expires_at: OffsetDateTime::now_utc() + Duration::days(1),
             parent: parent.map(str::to_owned),
+            quarantined: None,
+            quarantine_allows: Vec::new(),
+            quarantine_max_per_call: 0,
         }
     }
 
@@ -559,6 +594,88 @@ mod tests {
         let expiry = decision.checks.iter().find(|c| c.id == "expiry").unwrap();
         assert_eq!(expiry.status, CheckStatus::Fail);
         assert_eq!(expiry.node.as_deref(), Some("root.eth"));
+    }
+
+    #[tokio::test]
+    async fn a_quarantined_leaf_cannot_spend_and_the_reason_is_kept() {
+        let resolver = three_level_tree();
+        resolver.quarantine("leaf.mid.root.eth", Some("news:0x5f3e"));
+        let guard = MandateGuard::new(resolver);
+
+        let decision = guard.evaluate(&request(50, "inference"), &Spent::new(), Some(&usdc())).await;
+        let violation = decision.violation.unwrap();
+        assert_eq!(violation.node, "leaf.mid.root.eth");
+        assert_eq!(violation.reason, Violation::Quarantined { reason: "news:0x5f3e".into() });
+        assert_eq!(violation.reason.kind(), "quarantined");
+        let line = decision.checks.iter().find(|c| c.id == "quarantine").unwrap();
+        assert_eq!(line.status, CheckStatus::Fail);
+    }
+
+    #[tokio::test]
+    async fn a_quarantined_ancestor_blocks_every_child_and_is_named_first() {
+        let resolver = three_level_tree();
+        resolver.quarantine("leaf.mid.root.eth", Some("logs"));
+        resolver.quarantine("root.eth", Some("owner freeze"));
+        let guard = MandateGuard::new(resolver);
+
+        let err = guard.check("leaf.mid.root.eth", 10).await.unwrap_err();
+        assert_eq!(err.node, "root.eth");
+        assert_eq!(err.to_string(), "root.eth is quarantined (owner freeze)");
+    }
+
+    #[tokio::test]
+    async fn clearing_the_record_lets_the_agent_spend_again() {
+        let resolver = three_level_tree();
+        resolver.quarantine("leaf.mid.root.eth", Some("logs"));
+        let guard = MandateGuard::new(resolver);
+        assert!(guard.check("leaf.mid.root.eth", 10).await.is_err());
+
+        guard.resolver.quarantine("leaf.mid.root.eth", Some("0"));
+        assert!(guard.check("leaf.mid.root.eth", 10).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn quarantine_shrinks_the_mandate_instead_of_freezing_it() {
+        let resolver = three_level_tree();
+        resolver.set(
+            "leaf.mid.root.eth",
+            MandateNode {
+                quarantine_allows: vec!["inference".into()],
+                quarantine_max_per_call: 20,
+                ..node(100, Some("mid.root.eth"))
+            },
+        );
+        resolver.quarantine("leaf.mid.root.eth", Some("logs:api#9f2c"));
+        let guard = MandateGuard::new(resolver);
+
+        // Still allowed: a small inference call (the agent may keep thinking).
+        let small = guard.evaluate(&request(10, "inference"), &Spent::new(), Some(&usdc())).await;
+        assert!(small.approved(), "{:?}", small.violation);
+
+        // Not allowed: the same service above the quarantine ceiling...
+        let big = guard.evaluate(&request(50, "inference"), &Spent::new(), Some(&usdc())).await;
+        assert_eq!(big.violation.unwrap().reason, Violation::Quarantined { reason: "logs:api#9f2c".into() });
+
+        // ...or any service the quarantine doesn't allow, however cheap.
+        let ops = guard.evaluate(&request(1, "ops"), &Spent::new(), Some(&usdc())).await;
+        assert_eq!(ops.violation.unwrap().reason.kind(), "quarantined");
+    }
+
+    #[tokio::test]
+    async fn expiry_outranks_quarantine() {
+        let resolver = three_level_tree();
+        resolver.quarantine("leaf.mid.root.eth", Some("logs"));
+        resolver.revoke("leaf.mid.root.eth");
+        let guard = MandateGuard::new(resolver);
+        let err = guard.check("leaf.mid.root.eth", 10).await.unwrap_err();
+        assert_eq!(err.reason, Violation::Expired);
+    }
+
+    #[test]
+    fn quarantine_records_parse() {
+        assert_eq!(crate::resolver::quarantine_reason(""), None);
+        assert_eq!(crate::resolver::quarantine_reason(" 0 "), None);
+        assert_eq!(crate::resolver::quarantine_reason("web:abc"), Some("web:abc".into()));
     }
 
     #[tokio::test]

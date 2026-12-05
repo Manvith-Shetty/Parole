@@ -187,12 +187,15 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
         };
 
         // Every record in one round trip.
-        let (budget, rate_per_minute, max_per_call, allowed_services, allowed_assets) = tokio::join!(
+        let (budget, rate_per_minute, max_per_call, allowed_services, allowed_assets, quarantined, q_allows, q_max) = tokio::join!(
             text("budget"),
             text("ratePerMinute"),
             text("maxPerCall"),
             text("allowedServices"),
-            text("allowedAssets")
+            text("allowedAssets"),
+            text("quarantined"),
+            text("quarantineAllows"),
+            text("quarantineMaxPerCall")
         );
         let budget: u64 = budget?
             .parse()
@@ -222,6 +225,14 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
             max_per_call,
             expires_at,
             parent: parent_of(ens_name),
+            // A failed read is treated as quarantined: fail closed.
+            quarantined: match quarantined {
+                Ok(raw) => crate::resolver::quarantine_reason(&raw),
+                Err(e) => Some(format!("quarantine record unreadable: {e}")),
+            },
+            // Missing or malformed means frozen while quarantined.
+            quarantine_allows: list(q_allows.unwrap_or_default()),
+            quarantine_max_per_call: q_max.ok().and_then(|raw| raw.trim().parse().ok()).unwrap_or(0),
         })
     }
 }

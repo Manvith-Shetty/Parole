@@ -21,6 +21,24 @@ pub struct MandateNode {
     pub expires_at: OffsetDateTime,
     /// The parent's ENS subname, or `None` at the root of the tree.
     pub parent: Option<String>,
+    /// Why this node is quarantined, from its `quarantined` text record.
+    /// `None` when the record is empty or `0`. A quarantined node can't
+    /// spend, and neither can anything under it.
+    pub quarantined: Option<String>,
+    /// While quarantined, the only services this node may still buy
+    /// (`quarantineAllows`). Empty means fully frozen.
+    pub quarantine_allows: Vec<String>,
+    /// While quarantined, the ceiling on any single call
+    /// (`quarantineMaxPerCall`). Zero means fully frozen.
+    pub quarantine_max_per_call: u64,
+}
+
+/// Reads a `quarantined` record: empty or `0` means clear, anything else is
+/// the reason (usually where the untrusted input came from).
+#[must_use]
+pub fn quarantine_reason(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    (!raw.is_empty() && raw != "0").then(|| raw.to_owned())
 }
 
 /// Why a node could not be resolved.

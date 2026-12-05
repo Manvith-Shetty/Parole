@@ -11,7 +11,10 @@ mod ens;
 mod env;
 mod guard;
 mod mock;
+mod quarantine;
 mod resolver;
+
+pub use quarantine::{EnsQuarantiner, QUARANTINE_KEY};
 
 pub use ens::{EnsResolver, from_env, http};
 pub use env::EnsEnv;
@@ -20,7 +23,7 @@ pub use guard::{
 };
 pub use meter::MandateHop;
 pub use mock::MockResolver;
-pub use resolver::{MandateError, MandateNode, MandateResolver};
+pub use resolver::{MandateError, MandateNode, MandateResolver, quarantine_reason};
 
 /// An [`EnsResolver`] over a type-erased provider — the concrete type
 /// callers get back from [`http`], so they never need `alloy` as a direct
