@@ -1,4 +1,4 @@
-use alloy::primitives::{Address, B256, keccak256};
+use alloy::primitives::{Address, B256};
 use alloy::providers::{DynProvider, Provider, ProviderBuilder};
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
@@ -13,8 +13,7 @@ sol! {
 
     #[sol(rpc)]
     interface IWatchResolver {
-        function text(bytes32 node, string calldata key) external view returns (string memory);
-        function setText(bytes32 node, string calldata key, string calldata value) external;
+        function setText(bytes calldata name, string calldata key, string calldata value) external;
     }
 }
 
@@ -47,7 +46,7 @@ impl EnsQuarantiner {
         let resolver = self.resolver_of(ens_name).await?;
         let value = reason.map_or_else(|| "0".to_owned(), ToOwned::to_owned);
         let receipt = IWatchResolver::new(resolver, self.provider.clone())
-            .setText(namehash(ens_name), QUARANTINE_KEY.to_owned(), value)
+            .setText(crate::ens::dns_encode(ens_name).into(), QUARANTINE_KEY.to_owned(), value)
             .send()
             .await?
             .get_receipt()
@@ -58,10 +57,7 @@ impl EnsQuarantiner {
 
     pub async fn get(&self, ens_name: &str) -> anyhow::Result<String> {
         let resolver = self.resolver_of(ens_name).await?;
-        Ok(IWatchResolver::new(resolver, self.provider.clone())
-            .text(namehash(ens_name), QUARANTINE_KEY.to_owned())
-            .call()
-            .await?)
+        crate::ens::read_text(&self.provider, resolver, ens_name, QUARANTINE_KEY).await
     }
 
     async fn resolver_of(&self, ens_name: &str) -> anyhow::Result<Address> {
@@ -85,22 +81,9 @@ impl EnsQuarantiner {
     }
 }
 
-fn namehash(name: &str) -> B256 {
-    name.split('.').rev().fold(B256::ZERO, |node, label| {
-        keccak256([node.as_slice(), keccak256(label.as_bytes()).as_slice()].concat())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn namehash_matches_the_registrar_and_ledger() {
-        let root = keccak256([B256::ZERO.as_slice(), keccak256(b"root").as_slice()].concat());
-        let agent = keccak256([root.as_slice(), keccak256(b"agent").as_slice()].concat());
-        assert_eq!(namehash("agent.root"), agent);
-    }
 
     #[test]
     fn a_watcher_key_parses_with_or_without_prefix() {

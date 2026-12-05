@@ -52,3 +52,23 @@ async fn guard_matches_the_live_tree_state() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore]
+async fn watcher_quarantines_and_clears_the_live_leaf() {
+    let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
+    let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
+    let leaf = env("LEASH_LEAF");
+    let watcher = mandate::EnsQuarantiner::new(rpc.clone(), registry, &env("LEASH_WATCHER_KEY"))
+        .expect("bad watcher key");
+
+    watcher.set(&leaf, Some("news:live-test")).await.expect("quarantine write");
+    assert_eq!(watcher.get(&leaf).await.unwrap(), "news:live-test");
+    let node = http(rpc.clone(), registry).resolve(&leaf).await.unwrap();
+    assert_eq!(node.quarantined.as_deref(), Some("news:live-test"));
+
+    watcher.set(&leaf, None).await.expect("quarantine clear");
+    assert!(mandate::quarantine_reason(&watcher.get(&leaf).await.unwrap()).is_none());
+    let node = http(rpc, registry).resolve(&leaf).await.unwrap();
+    assert!(node.quarantined.is_none());
+}

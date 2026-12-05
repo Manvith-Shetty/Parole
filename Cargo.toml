@@ -6,7 +6,6 @@ members = ["crates/common", "crates/meter", "crates/gateway", "crates/mandate", 
 common = { path = "crates/common" }
 meter = { path = "crates/meter" }
 mandate = { path = "crates/mandate" }
-agent = { path = "crates/agent" }
 
 r402-protocol = "0.21"
 r402-server = "0.21"

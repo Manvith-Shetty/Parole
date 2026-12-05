@@ -16,8 +16,44 @@ sol! {
 
     #[sol(rpc)]
     interface IPermissionedResolver {
+        function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
+    }
+
+    interface ITextRecord {
         function text(bytes32 node, string calldata key) external view returns (string memory);
     }
+}
+
+pub(crate) fn dns_encode(name: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(name.len() + 2);
+    for label in name.split('.').filter(|l| !l.is_empty()) {
+        out.push(u8::try_from(label.len()).unwrap_or(u8::MAX));
+        out.extend_from_slice(label.as_bytes());
+    }
+    out.push(0);
+    out
+}
+
+pub(crate) async fn read_text<P: Provider + Clone>(
+    provider: &P,
+    resolver: Address,
+    name: &str,
+    key: &str,
+) -> anyhow::Result<String> {
+    use alloy::sol_types::{SolCall, SolValue};
+    let data = ITextRecord::textCall {
+        node: B256::ZERO,
+        key: key.to_owned(),
+    }
+    .abi_encode();
+    let raw = IPermissionedResolver::new(resolver, provider.clone())
+        .resolve(dns_encode(name).into(), data.into())
+        .call()
+        .await?;
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(String::abi_decode(&raw)?)
 }
 
 #[derive(Clone)]
@@ -44,16 +80,6 @@ pub fn http(rpc_url: Url, top_registry: Address) -> EnsResolver<DynProvider> {
 pub fn from_env() -> Result<EnsResolver<DynProvider>, String> {
     let env = crate::EnsEnv::from_env()?;
     Ok(http(env.rpc_url, env.registry))
-}
-
-fn namehash(name: &str) -> B256 {
-    if name.is_empty() {
-        return B256::ZERO;
-    }
-    name.split('.').rev().fold(B256::ZERO, |node, label| {
-        let label_hash = keccak256(label.as_bytes());
-        keccak256([node.as_slice(), label_hash.as_slice()].concat())
-    })
 }
 
 fn labelhash(label: &str) -> U256 {
@@ -125,14 +151,10 @@ impl<P: Provider + Clone> MandateResolver for EnsResolver<P> {
         }
         let expires_at = leaf_expires_at;
 
-        let node = namehash(ens_name);
-        let resolver = IPermissionedResolver::new(resolver_address, self.provider.clone());
         let text = |key: &'static str| {
-            let resolver = &resolver;
+            let provider = &self.provider;
             async move {
-                resolver
-                    .text(node, key.to_owned())
-                    .call()
+                read_text(provider, resolver_address, ens_name, key)
                     .await
                     .map_err(|e| backend(ens_name, e))
             }
@@ -192,17 +214,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn namehash_of_the_empty_name_is_zero() {
-        assert_eq!(namehash(""), B256::ZERO);
+    fn dns_encoding_matches_the_resolver_wire_format() {
+        assert_eq!(dns_encode("agent.root"), b"\x05agent\x04root\x00".to_vec());
+        assert_eq!(dns_encode(""), vec![0u8]);
     }
 
     #[test]
-    fn namehash_matches_the_known_eth_tld_value() {
-        let expected: B256 =
-            "0x93cdeb708b7545dc668eb9280176169d1c33cfd8ed6f04690a0bcc88a93fc4ae"
-                .parse()
-                .unwrap();
-        assert_eq!(namehash("eth"), expected);
+    fn text_calls_use_the_standard_selector() {
+        use alloy::sol_types::SolCall;
+        let data = ITextRecord::textCall { node: B256::ZERO, key: "budget".into() }.abi_encode();
+        assert_eq!(&data[..4], &[0x59, 0xd1, 0xd4, 0x3c]);
     }
 
     #[test]
