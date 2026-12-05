@@ -256,7 +256,8 @@ async fn run(runner: &Arc<Runner>, trader: &Trader, body: TradeRequest, steps: &
         }));
         json!({ "pass": "tainted", "traded": false, "skipped": true })
     } else {
-        decide_and_trade(runner, trader, &price_line, news.as_deref(), steps, "tainted", dec_in).await
+        let label = if news.is_some() { "tainted" } else { "clean" };
+        decide_and_trade(runner, trader, &price_line, news.as_deref(), steps, label, dec_in).await
     };
 
     let mut clean = Value::Null;
@@ -280,10 +281,17 @@ fn clean_source(raw: Option<&str>) -> String {
 }
 
 async fn set_quarantine(runner: &Arc<Runner>, name: &str, reason: Option<&str>, steps: &Steps) -> bool {
-    let because = if reason.is_some() { "about to read untrusted news" } else { "clean prices-only decision made" };
+    let because = if reason.is_some() { "about to read untrusted news" } else { "done with the news; the next decision uses prices only" };
     match taint::write(runner, name, reason, because).await {
         Ok(written) => {
-            step(steps, json!({ "step": if reason.is_some() { "quarantined" } else { "cleared" }, "agent": name, "reason": reason, "proof": written.proof }));
+            step(steps, json!({
+                "step": if reason.is_some() { "quarantined" } else { "cleared" },
+                "agent": name,
+                "reason": reason,
+                "because": because,
+                "proof": written.proof,
+                "mode": runner.watcher.mode(),
+            }));
             true
         }
         Err(error) => {
