@@ -5,7 +5,7 @@ import { money, resourceLabel } from '../lib/utils'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Button } from '../components/common/Button'
 import { Card } from '../components/common/Card'
-import { Pill } from '../components/common/Badge'
+import { Pill, QuarantineBadge } from '../components/common/Badge'
 import { IconPlus } from '../components/layout/icons'
 import { useToast } from '../app/toast'
 import { config, etherscanUrl } from '../lib/config'
@@ -20,21 +20,24 @@ export function Policies() {
       <>
         <PageHeader
           title="Policies"
-          subtitle={`Each agent's rules live in its ENS text records, read live from ${config.ensChainName}. Leash's policy engine checks every one, up the whole chain, before any payment.`}
+          subtitle={`Each agent's rules live in its ENS text records, read live from ${config.ensNetworkLabel}. Leash's policy engine checks every one, up the whole chain, before any payment.`}
         />
-        <PolicySimulator />
-        <h2 className="mt-8 mb-3 text-[15px] font-semibold text-ink">Agent policies</h2>
+        {config.gatewayEnabled && <PolicySimulator />}
+        <h2 className={`${config.gatewayEnabled ? 'mt-8' : ''} mb-3 text-[15px] font-semibold text-ink`}>Agent policies</h2>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {policies.map((policy) => (
             <LivePolicyCard key={policy.id} policy={policy} />
           ))}
         </div>
         <p className="copy mt-4 max-w-[72ch] text-[12.5px] text-faint">
-          Enforced on every payment, at every node up the chain: remaining authority (the node's{' '}
-          <span className="font-mono">budget</span> minus everything its subtree has spent, replayed from HCS), the
-          per-request limit (<span className="font-mono">maxPerCall</span>), the service category (
-          <span className="font-mono">allowedServices</span>), the payment asset, and expiry or revocation.{' '}
-          <span className="font-mono">ratePerMinute</span> is recorded but not enforced yet.
+          Enforced on every payment, at every node up the chain: the name is active and not quarantined (a quarantined
+          parent blocks everything under it, except the services in <span className="font-mono">quarantineAllows</span>{' '}
+          up to <span className="font-mono">quarantineMaxPerCall</span>), remaining authority (the node's{' '}
+          <span className="font-mono">budget</span> minus everything its subtree has spent), the per-request limit (
+          <span className="font-mono">maxPerCall</span>), the spend rate (<span className="font-mono">ratePerMinute</span>
+          ), the service category (<span className="font-mono">allowedServices</span>), the payment asset (
+          <span className="font-mono">allowedAssets</span>), and expiry or revocation. Swaps are capped on-chain by{' '}
+          <span className="font-mono">swapBudget</span> and <span className="font-mono">swapMaxPerCall</span>.
         </p>
       </>
     )
@@ -119,6 +122,7 @@ export function Policies() {
 
 function LivePolicyCard({ policy }: { policy: Policy }) {
   const records = policy.live!
+  const agent = useLeash().index[policy.name]
   return (
     <Card className="flex flex-col">
       <div className="flex items-start justify-between gap-3">
@@ -128,13 +132,33 @@ function LivePolicyCard({ policy }: { policy: Policy }) {
         >
           {policy.name}
         </Link>
-        <Pill tone={policy.active ? 'authority' : 'neutral'}>{policy.active ? 'Active' : 'Inactive'}</Pill>
+        <span className="flex flex-wrap items-center justify-end gap-1.5">
+          {agent && <QuarantineBadge agent={agent} size="sm" />}
+          <Pill tone={policy.active ? 'authority' : 'neutral'}>{policy.active ? 'Active' : 'Inactive'}</Pill>
+        </span>
       </div>
 
       <dl className="mt-4 space-y-2 border-t border-hairline pt-4">
         <Line label="budget" value={money(records.budget)} mono />
         <Line label="maxPerCall" value={money(records.maxPerCall)} mono />
-        <Line label="ratePerMinute" value={money(records.ratePerMinute)} mono muted />
+        <Line label="ratePerMinute" value={money(records.ratePerMinute)} mono />
+        {records.swapBudget !== undefined && <Line label="swapBudget" value={money(records.swapBudget)} mono />}
+        {records.swapMaxPerCall !== undefined && <Line label="swapMaxPerCall" value={money(records.swapMaxPerCall)} mono />}
+        <Line label="allowedAssets" value={records.allowedAssets.join(', ') || 'None set'} mono />
+      </dl>
+
+      <dl className="mt-4 space-y-2 border-t border-hairline pt-4">
+        <Line
+          label="quarantined"
+          value={records.quarantined ? (records.quarantinedBy && records.quarantinedBy !== policy.name ? `via ${records.quarantinedBy}` : records.quarantined) : 'no'}
+          mono
+          muted={!records.quarantined}
+        />
+        <Line label="quarantineAllows" value={records.quarantineAllows.join(', ') || 'nothing'} mono muted />
+        <Line label="quarantineMaxPerCall" value={money(records.quarantineMaxPerCall)} mono muted />
+        {records.quarantineSwapMaxPerCall !== undefined && (
+          <Line label="quarantineSwapMaxPerCall" value={money(records.quarantineSwapMaxPerCall)} mono muted />
+        )}
       </dl>
 
       <div className="mt-4">
@@ -168,7 +192,7 @@ function Line({ label, value, mono, muted }: { label: string; value: string; mon
   return (
     <div className="flex items-baseline justify-between gap-4">
       <dt className={`text-[12.5px] ${mono ? 'font-mono' : ''} ${muted ? 'text-faint' : 'text-muted'}`}>{label}</dt>
-      <dd className="numeric text-[13px] text-ink">{value}</dd>
+      <dd className="numeric min-w-0 truncate text-right text-[13px] text-ink" title={value}>{value}</dd>
     </div>
   )
 }

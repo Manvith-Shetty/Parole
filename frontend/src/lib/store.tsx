@@ -12,7 +12,7 @@ import { buildInitialState, SERVICES } from '../data/mockData'
 import { config } from './config'
 import { adapt, type LiveModel, type LiveSnapshot, type SourceKey } from './live/adapter'
 import type { EnsNode } from './live/ens'
-import { useLiveData } from './live/useLiveData'
+import { useLiveData, type RefreshOptions } from './live/useLiveData'
 import * as wallet from './live/wallet'
 import { indexAgents, spentToday, statsFor } from './selectors'
 import type {
@@ -26,7 +26,7 @@ import type {
   ResourceKind,
   Service,
 } from './types'
-import { makeId, makeTxId, money } from './utils'
+import { makeId, makeTxId, money, RESOURCES } from './utils'
 
 interface LeashState {
   agents: Agent[]
@@ -62,12 +62,13 @@ export interface LiveContext {
   warnings: string[]
   snapshot: LiveSnapshot | null
   nodes: Record<string, EnsNode>
-  refresh: (force?: boolean) => Promise<void>
+  refresh: (options?: RefreshOptions) => Promise<void>
   account?: string
   hasWallet: boolean
   connect: () => Promise<string>
   revoke: (agentId: string) => Promise<string>
   renew: (agentId: string) => Promise<string>
+  quarantine: (agentId: string, reason: string | null) => Promise<string>
   create: (spec: wallet.ChildSpec, onStep: (step: wallet.CreateStep) => void) => Promise<string[]>
 }
 
@@ -177,7 +178,7 @@ export function LeashProvider({ children }: { children: ReactNode }) {
       errors: liveData.snapshot?.errors ?? {},
       warnings: model?.warnings ?? [],
       snapshot: liveData.snapshot,
-      nodes: model?.nodes ?? {},
+      nodes: state.demoMode ? {} : (model?.nodes ?? {}),
       refresh: liveData.refresh,
       account,
       hasWallet: wallet.hasInjectedWallet(),
@@ -187,9 +188,9 @@ export function LeashProvider({ children }: { children: ReactNode }) {
         return next
       },
       revoke: async (agentId) => {
-        const hash = await wallet.revoke(nodeFor(agentId))
-        await liveData.refresh()
-        return hash
+        const sent = await wallet.revoke(nodeFor(agentId))
+        await liveData.refresh({ force: true, throughBlock: sent.block })
+        return sent.hash
       },
       renew: async (agentId) => {
         const node = nodeFor(agentId)
@@ -197,14 +198,19 @@ export function LeashProvider({ children }: { children: ReactNode }) {
         const seconds = parent?.expiresAt
           ? Math.floor(parent.expiresAt / 1000)
           : Math.floor(Date.now() / 1000) + 90 * 86_400
-        const hash = await wallet.renew(node, BigInt(seconds))
-        await liveData.refresh()
-        return hash
+        const sent = await wallet.renew(node, BigInt(seconds))
+        await liveData.refresh({ force: true, throughBlock: sent.block })
+        return sent.hash
+      },
+      quarantine: async (agentId, reason) => {
+        const sent = await wallet.setQuarantine(nodeFor(agentId), reason)
+        await liveData.refresh({ force: true, throughBlock: sent.block })
+        return sent.hash
       },
       create: async (spec, onStep) => {
-        const hashes = await wallet.createChild(spec, onStep)
-        await liveData.refresh()
-        return hashes
+        const sent = await wallet.createChild(spec, onStep)
+        await liveData.refresh({ force: true, throughBlock: sent.at(-1)?.block })
+        return sent.map((s) => s.hash)
       },
     }),
     [state.demoMode, liveData, model, account, nodeFor],
@@ -261,14 +267,7 @@ export function LeashProvider({ children }: { children: ReactNode }) {
       monthly: draft.limits.monthly ?? policy?.monthlyLimit ?? draft.authority,
     }
 
-    const allResources: ResourceKind[] = [
-      'compute',
-      'storage',
-      'database',
-      'inference',
-      'networking',
-      'secrets',
-    ]
+    const allResources: ResourceKind[] = RESOURCES.map((r) => r.id)
 
     const agent: Agent = {
       id: makeId('agt'),

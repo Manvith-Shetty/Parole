@@ -1,5 +1,6 @@
 import { useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 import { cx } from '../../lib/utils'
+import { config } from '../../lib/config'
 
 const CONTROL =
   'w-full rounded-md border border-line bg-sunken px-3 text-[13px] text-ink placeholder:text-faint hover:border-line-strong focus:border-authority/60 focus:shadow-[0_0_0_3px_rgb(53_224_174/0.14)] focus:outline-none'
@@ -54,7 +55,7 @@ function useDecimalText(value: number | '', decimals: number) {
 export function DecimalInput({
   value,
   onValueChange,
-  decimals = 6,
+  decimals = config.assetDecimals,
   className,
   ...rest
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
@@ -80,7 +81,7 @@ export function MoneyInput({
   max,
   id,
   invalid,
-  decimals = 6,
+  decimals = config.assetDecimals,
 }: {
   value: number | ''
   onValueChange: (value: number | '') => void
@@ -225,47 +226,6 @@ export function Radio({
       <span className="min-w-0">
         <span className="block text-[13px] text-ink">{label}</span>
         {hint && <span className="mt-0.5 block text-[12px] leading-4 text-muted">{hint}</span>}
-      </span>
-    </label>
-  )
-}
-
-export function Toggle({
-  checked,
-  onChange,
-  label,
-  hint,
-}: {
-  checked: boolean
-  onChange: (value: boolean) => void
-  label: ReactNode
-  hint?: ReactNode
-}) {
-  return (
-    <label className="flex cursor-pointer items-center justify-between gap-6 py-3">
-      <span className="min-w-0">
-        <span className="block text-[13px] text-ink">{label}</span>
-        {hint && <span className="mt-0.5 block text-[12px] text-muted">{hint}</span>}
-      </span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="sr-only"
-      />
-      <span
-        aria-hidden
-        className={cx(
-          'relative h-5 w-9 shrink-0 rounded-full border',
-          checked ? 'border-authority/50 bg-authority/25' : 'border-line bg-sunken',
-        )}
-      >
-        <span
-          className={cx(
-            'absolute top-0.5 h-3.5 w-3.5 rounded-full transition-transform duration-200',
-            checked ? 'translate-x-4.5 bg-authority' : 'translate-x-0.5 bg-[#4b525d]',
-          )}
-        />
       </span>
     </label>
   )

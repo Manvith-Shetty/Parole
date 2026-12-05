@@ -3,7 +3,7 @@ import { useLeash } from '../../lib/store'
 import { deriveStatus, statsFor } from '../../lib/selectors'
 import type { Agent } from '../../lib/types'
 import { cx, money, percent } from '../../lib/utils'
-import { StatusBadge, TraitPills } from '../common/Badge'
+import { QuarantineBadge, StatusBadge, TraitPills } from '../common/Badge'
 import { AuthorityMeter } from '../common/Meter'
 import { Menu } from '../common/Menu'
 import { EmptyState } from '../common/EmptyState'
@@ -106,7 +106,10 @@ export function AgentTable({
                   </div>
                 </td>
                 <td className="py-2.5 pr-4">
-                  <StatusBadge status={status} size="sm" />
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={status} size="sm" />
+                    <QuarantineBadge agent={agent} size="sm" />
+                  </span>
                 </td>
                 <td className="py-2.5">
                   <Menu
@@ -121,7 +124,7 @@ export function AgentTable({
                       {
                         label: 'Create child',
                         onSelect: () => onCreateChild(agent),
-                        disabled: dead || stats.available <= 0,
+                        disabled: dead || stats.available <= 0 || (agent.mandate ? !agent.mandate.canParent : false),
                       },
                       {
                         label: 'Revoke',

@@ -11,16 +11,10 @@ import { ActivityFeed } from '../components/activity/ActivityFeed'
 import { KIND_LABEL, describe } from '../components/activity/eventMeta'
 import { IconDownload } from '../components/layout/icons'
 import { useToast } from '../app/toast'
-import { formatDateTime } from '../lib/utils'
+import { formatDateTime, startOfDay } from '../lib/utils'
+import { config } from '../lib/config'
 
-const KINDS: ActivityKind[] = [
-  'payment.approved',
-  'payment.blocked',
-  'agent.created',
-  'authority.delegated',
-  'agent.revoked',
-  'policy.changed',
-]
+const KINDS = Object.keys(KIND_LABEL) as ActivityKind[]
 
 const WINDOWS = [
   { id: 0, label: 'Date: All time' },
@@ -36,7 +30,13 @@ export function Activity() {
   const [params, setParams] = useSearchParams()
 
   const [query, setQuery] = useState('')
-  const [agentId, setAgentId] = useState(params.get('agent') ?? 'all')
+  const agentParam = params.get('agent')
+  const [agentId, setAgentId] = useState(agentParam ?? 'all')
+  const [seenParam, setSeenParam] = useState(agentParam)
+  if (agentParam !== seenParam) {
+    setSeenParam(agentParam)
+    if (agentParam) setAgentId(agentParam)
+  }
   const [kind, setKind] = useState<'all' | ActivityKind>('all')
   const [days, setDays] = useState(0)
   const [outcome, setOutcome] = useState<'all' | 'approved' | 'blocked'>('all')
@@ -51,18 +51,16 @@ export function Activity() {
   }, [params, events, ui, setParams])
 
   const filtered = useMemo(() => {
-    const since = days > 0 ? Date.now() - days * 86_400_000 : 0
+    const since = days > 0 ? startOfDay(new Date()) - (days - 1) * 86_400_000 : 0
     return events.filter((event) => {
       if (agentId !== 'all' && event.agentId !== agentId && event.targetAgentId !== agentId)
         return false
       if (kind !== 'all' && event.kind !== kind) return false
-      if (outcome !== 'all') {
-        const blocked = event.kind === 'payment.blocked' || event.kind === 'agent.revoked'
-        if ((outcome === 'blocked') !== blocked) return false
-      }
+      if (outcome === 'approved' && event.kind !== 'payment.approved') return false
+      if (outcome === 'blocked' && event.kind !== 'payment.blocked') return false
       if (since && new Date(event.timestamp).getTime() < since) return false
       if (query) {
-        const haystack = `${describe(event, index)} ${event.txId ?? ''} ${event.reason ?? ''}`
+        const haystack = `${describe(event, index)} ${event.agentId} ${event.targetAgentId ?? ''} ${event.service ?? ''} ${event.txId ?? ''} ${event.reason ?? ''}`
         if (!haystack.toLowerCase().includes(query.toLowerCase())) return false
       }
       return true
@@ -76,9 +74,9 @@ export function Activity() {
         formatDateTime(event.timestamp),
         KIND_LABEL[event.kind],
         index[event.agentId]?.name ?? event.agentId,
-        event.amount?.toFixed(6) ?? '',
+        event.amount?.toFixed(config.assetDecimals) ?? '',
         event.service ?? '',
-        event.kind === 'payment.blocked' ? 'denied' : 'ok',
+        event.kind === 'payment.blocked' ? 'denied' : event.kind === 'payment.approved' ? 'settled' : '',
         event.reason ?? '',
         event.txId ?? '',
       ]),
@@ -144,8 +142,8 @@ export function Activity() {
             className="w-full sm:w-36"
           >
             <option value="all">Status: All</option>
-            <option value="approved">Approved</option>
-            <option value="blocked">Denied</option>
+            <option value="approved">Payments settled</option>
+            <option value="blocked">Payments denied</option>
           </Select>
           <Select
             value={days}

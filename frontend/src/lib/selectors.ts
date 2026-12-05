@@ -1,5 +1,6 @@
 import type { ActivityEvent, Agent, AgentStatus } from './types'
 import { ratio, startOfDay } from './utils'
+import { roundAsset } from './config'
 
 export type AgentIndex = Record<string, Agent>
 
@@ -48,7 +49,7 @@ export interface AgentStats {
   childCount: number
 }
 
-const round = (n: number) => Math.round(n * 1e6) / 1e6
+const round = (n: number) => roundAsset(n)
 
 export function statsFor(index: AgentIndex, id: string): AgentStats {
   const agent = index[id]
@@ -114,12 +115,10 @@ export function approvedFor(events: ActivityEvent[], agentId?: string): Activity
 }
 
 export function spentSince(events: ActivityEvent[], agentId: string, since: number): number {
-  return (
-    Math.round(
-      approvedFor(events, agentId)
-        .filter((e) => new Date(e.timestamp).getTime() >= since)
-        .reduce((sum, e) => sum + (e.amount ?? 0), 0) * 1e6,
-    ) / 1e6
+  return round(
+    approvedFor(events, agentId)
+      .filter((e) => new Date(e.timestamp).getTime() >= since)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0),
   )
 }
 
@@ -130,12 +129,10 @@ export function spentToday(events: ActivityEvent[], agentId: string): number {
 export function spentThisWeek(events: ActivityEvent[], agentId?: string): number {
   const since = startOfDay(new Date()) - 6 * 86_400_000
   if (agentId) return spentSince(events, agentId, since)
-  return (
-    Math.round(
-      approvedFor(events)
-        .filter((e) => new Date(e.timestamp).getTime() >= since)
-        .reduce((sum, e) => sum + (e.amount ?? 0), 0) * 1e6,
-    ) / 1e6
+  return round(
+    approvedFor(events)
+      .filter((e) => new Date(e.timestamp).getTime() >= since)
+      .reduce((sum, e) => sum + (e.amount ?? 0), 0),
   )
 }
 

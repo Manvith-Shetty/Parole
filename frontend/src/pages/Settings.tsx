@@ -6,7 +6,7 @@ import { Button } from '../components/common/Button'
 import { Checkbox, Radio } from '../components/common/Field'
 import { WALLET_ADDRESS } from '../components/layout/Topbar'
 import { useToast } from '../app/toast'
-import { config, etherscanUrl, hashscanUrl } from '../lib/config'
+import { config, etherscanUrl, hashscanUrl, NETWORK_LABEL } from '../lib/config'
 import { treeAsset } from '../lib/live/adapter'
 import { explain } from '../lib/live/wallet'
 import { money, timeAgo } from '../lib/utils'
@@ -20,8 +20,8 @@ const NOTIFICATIONS: [keyof NotificationSettings, string][] = [
 ]
 
 const NETWORKS: [Network, string][] = [
-  ['hedera-testnet', 'Hedera Testnet'],
-  ['hedera-mainnet', 'Hedera Mainnet'],
+  ['hedera-testnet', NETWORK_LABEL['hedera-testnet']],
+  ['hedera-mainnet', NETWORK_LABEL['hedera-mainnet']],
 ]
 
 export function Settings() {
@@ -41,7 +41,7 @@ export function Settings() {
             <div>
               <p className="font-mono text-[13px] text-ink">{WALLET_ADDRESS}</p>
               <p className="mt-1 text-[12.5px] text-muted">
-                {network === 'hedera-testnet' ? 'Hedera Testnet' : 'Hedera Mainnet'}
+                {NETWORK_LABEL[network]}
               </p>
             </div>
             <Button
@@ -114,7 +114,7 @@ function LiveSettings() {
   const [connecting, setConnecting] = useState(false)
   const payer = live.snapshot?.payer
   const sources: Array<{ key: keyof typeof live.errors; label: string; detail: string }> = [
-    { key: 'ens', label: 'ENS tree', detail: `${config.ensChainName} RPC ${new URL(config.sepoliaRpcUrl).host}` },
+    { key: 'ens', label: 'ENS tree', detail: `${config.ensNetworkLabel} RPC ${config.ensRpcUrl ? new URL(config.ensRpcUrl).host : 'not set'}` },
     { key: 'hcs', label: 'HCS receipts and refusals', detail: `Mirror node ${new URL(config.mirrorUrl).host}` },
     { key: 'gateway', label: 'Gateway', detail: 'Manifest and in-memory records via /api — optional' },
     { key: 'payer', label: 'Shared wallet balance', detail: 'Mirror node account lookup' },
@@ -137,7 +137,7 @@ function LiveSettings() {
         </Card>
 
         <Card>
-          <CardHead title="Signing wallet" hint={`Revoking, restoring and creating agents are ${config.ensChainName} transactions signed in your browser wallet. Reading needs no wallet.`} />
+          <CardHead title="Signing wallet" hint={`Revoking, restoring and creating agents are ${config.ensNetworkLabel} transactions signed in your browser wallet. Reading needs no wallet.`} />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-sunken p-4">
             <p className="font-mono text-[13px] text-ink">
               {live.account ?? (live.hasWallet ? 'Not connected' : 'No browser wallet found')}
@@ -149,7 +149,7 @@ function LiveSettings() {
                 rel="noreferrer"
                 className="text-[12.5px] text-muted hover:text-authority active:opacity-70"
               >
-                View on Etherscan
+                View on the explorer
               </a>
             ) : (
               <Button
@@ -177,8 +177,18 @@ function LiveSettings() {
           <CardHead title="Network" />
           <dl className="mt-3 divide-y divide-hairline">
             <Fact label="Payments and audit trail" value={config.hederaNetworkName} />
-            <Fact label="Mandate tree" value={`Ethereum ${config.ensChainName} (ENSv2)`} />
-            <Fact label="Top registry" value={`${config.topRegistry.slice(0, 6)}…${config.topRegistry.slice(-4)}`} href={etherscanUrl('address', config.topRegistry)} />
+            <Fact label="Mandate tree" value={`${config.ensNetworkLabel} (ENSv2)`} />
+            <Fact
+              label="Top registry"
+              value={config.treeConfigured ? `${config.topRegistry.slice(0, 6)}…${config.topRegistry.slice(-4)}` : 'Not configured'}
+              href={config.treeConfigured ? etherscanUrl('address', config.topRegistry) : undefined}
+            />
+            <Fact
+              label="Registrar"
+              value={config.registrar ? `${config.registrar.slice(0, 6)}…${config.registrar.slice(-4)}` : 'Not configured'}
+              href={config.registrar ? etherscanUrl('address', config.registrar) : undefined}
+            />
+            <Fact label="Facilitator" value={config.facilitatorUrl.replace(/^https?:\/\//, '')} href={config.facilitatorUrl} />
             <Fact label="HCS topic" value={live.snapshot?.topicId ?? '—'} href={live.snapshot?.topicId ? hashscanUrl('topic', live.snapshot.topicId) : undefined} />
           </dl>
           <p className="mt-3 text-[12px] text-faint">Set in .env — see .env.example.</p>
@@ -189,7 +199,7 @@ function LiveSettings() {
             title="Data sources"
             hint={live.snapshot ? `Last read ${timeAgo(new Date(live.snapshot.fetchedAt).toISOString())}. Refreshes every ${Math.round(config.pollMs / 1000)}s.` : 'Loading…'}
             action={
-              <Button size="sm" disabled={live.refreshing} onClick={() => void live.refresh(true)}>
+              <Button size="sm" disabled={live.refreshing} onClick={() => void live.refresh({ force: true })}>
                 {live.refreshing ? 'Refreshing…' : 'Refresh now'}
               </Button>
             }

@@ -1,5 +1,5 @@
-import { config, etherscanUrl, hashscanUrl } from '../config'
-import type { Receipt, Refusal, ServiceManifest } from '../gateway/types'
+import { config, etherscanUrl, hashscanUrl, liveHederaNetwork, NETWORK_LABEL, roundAsset } from '../config'
+import type { Receipt, Refusal, ServiceManifest, SpentReport } from '../gateway/types'
 import type {
   ActivityEvent,
   Agent,
@@ -9,14 +9,18 @@ import type {
   ResourceKind,
   Service,
 } from '../types'
+import { RESOURCES as RESOURCE_LIST } from '../utils'
 import type { EnsNode, EnsSnapshot } from './ens'
-import type { PayerAccount, TopicEntry } from './hedera'
-import type { ProviderEntry } from './runner'
+import { HBAR_DECIMALS, type PayerAccount, type TopicEntry } from './hedera'
+import type { ProviderEntry, RunnerInfo } from './runner'
 
 export type SourceKey = 'ens' | 'hcs' | 'gateway' | 'payer'
 
 export interface LiveSnapshot {
   ens?: EnsSnapshot
+  scanErrors: string[]
+  spent?: SpentReport
+  runner?: RunnerInfo
   topic: TopicEntry[]
   topicId?: string
   gatewayReceipts: Receipt[]
@@ -43,7 +47,7 @@ interface AssetInfo {
   decimals: number
 }
 
-const RESOURCES: ResourceKind[] = ['compute', 'storage', 'database', 'inference', 'networking', 'secrets']
+const RESOURCES: ResourceKind[] = RESOURCE_LIST.map((r) => r.id)
 
 const TREE_ASSET: AssetInfo = {
   id: config.assetTokenId,
@@ -54,7 +58,7 @@ const TREE_ASSET: AssetInfo = {
 function assetFor(id: string, manifest?: ServiceManifest): AssetInfo {
   if (id === TREE_ASSET.id) return TREE_ASSET
   if (manifest && manifest.asset.id === id) return manifest.asset
-  if (id === '0.0.0') return { id, symbol: 'HBAR', decimals: 8 }
+  if (id === '0.0.0') return { id, symbol: 'HBAR', decimals: HBAR_DECIMALS }
   return { id, symbol: id, decimals: 0 }
 }
 
@@ -100,6 +104,10 @@ function mergeRefusals(snapshot: LiveSnapshot) {
 
 const VIOLATION_LABEL: Record<string, string> = {
   expired: 'Authority expired or revoked',
+  quarantined: 'Agent is quarantined after reading untrusted text',
+  unavailable: "The agent's mandate couldn't be read",
+  over_rate: 'Request exceeds the per-minute rate',
+  not_signed: "The request isn't signed by the agent's key",
   over_budget: 'Request exceeds the authority',
   insufficient_authority: 'Request exceeds remaining authority',
   over_per_call_limit: 'Request exceeds the per-request limit',
@@ -124,12 +132,12 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     warnings.push(
       !payer.associated && !payer.autoAssociates
         ? `The shared payer ${payer.id} isn't associated with ${TREE_ASSET.symbol} (${TREE_ASSET.id}). Associate it, then fund it — until then every payment from it fails.`
-        : `The shared payer ${payer.id} holds no ${TREE_ASSET.symbol} yet, so every payment from it fails. Send it testnet ${TREE_ASSET.symbol} (${TREE_ASSET.id}) — ${payer.associated ? 'it is already associated' : 'it associates automatically on first receipt'}.`,
+        : `The shared payer ${payer.id} holds no ${TREE_ASSET.symbol} yet, so every payment from it fails. Send it ${TREE_ASSET.symbol} (${TREE_ASSET.id}) — ${payer.associated ? 'it is already associated' : 'it associates automatically on first receipt'}.`,
     )
   }
 
   const events: ActivityEvent[] = []
-  const ownSpend = new Map<string, number>()
+  const hcsSpend = new Map<string, number>()
 
   for (const { receipt, source, at, sequence } of mergeReceipts(snapshot)) {
     const asset = assetFor(receipt.asset, manifest)
@@ -137,7 +145,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     const path = receipt.mandate_path ?? []
     const leaf = path.at(-1)?.name ?? 'Unattributed'
     const amount = units(receipt.amount, asset.decimals)
-    if (counted && nodeByName[leaf]) ownSpend.set(leaf, (ownSpend.get(leaf) ?? 0) + amount)
+    if (counted && nodeByName[leaf]) hcsSpend.set(leaf, (hcsSpend.get(leaf) ?? 0) + amount)
 
     events.push({
       id: `rcpt_${receipt.transaction_id || receipt.quote_id}`,
@@ -202,7 +210,28 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       resource: t.resource,
       reason: TEARDOWN_REASON[t.reason] ?? t.reason,
       timestamp: t.at || entry.consensusAt,
-      network: 'hedera-testnet',
+      network: liveHederaNetwork,
+      source: 'hcs',
+      hcsSequence: entry.sequence,
+    })
+  }
+
+  for (const entry of snapshot.topic) {
+    if (entry.kind !== 'quarantine') continue
+    const q = entry.body
+    const onChain = q.mode === 'ens' && typeof q.proof === 'string' && /^0x[0-9a-fA-F]{64}$/.test(q.proof)
+    const why = q.reason ? `${q.reason}${q.because ? ` (${q.because})` : ''}` : q.because
+    events.push({
+      id: `qrnt_${entry.sequence}`,
+      kind: q.quarantined ? 'agent.quarantined' : 'agent.cleared',
+      agentId: q.agent,
+      reason: why || undefined,
+      timestamp: q.at || entry.consensusAt,
+      txId: onChain ? q.proof : undefined,
+      explorerUrl: onChain ? etherscanUrl('tx', q.proof!) : undefined,
+      explorerLabel: onChain ? config.ensNetworkLabel : undefined,
+      proofLabel: onChain ? undefined : q.proof,
+      network: onChain ? 'ethereum' : liveHederaNetwork,
       source: 'hcs',
       hcsSequence: entry.sequence,
     })
@@ -214,8 +243,8 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       timestamp: new Date(e.timestamp ?? Date.now()).toISOString(),
       txId: e.txHash,
       explorerUrl: etherscanUrl('tx', e.txHash),
-      explorerLabel: 'Etherscan',
-      network: 'ethereum-sepolia' as Network,
+      explorerLabel: config.ensNetworkLabel,
+      network: 'ethereum' as Network,
       source: 'ens' as const,
     }
     if (e.kind === 'registered') {
@@ -277,15 +306,42 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     return 'active'
   }
 
+  const spentReport = snapshot.spent
+  const ledgerSpend = spentReport && spentReport.asset.id === TREE_ASSET.id ? spentReport : undefined
+  if (spentReport && !ledgerSpend) {
+    warnings.push(
+      `The gateway counts spend in ${spentReport.asset.symbol} (${spentReport.asset.id}), but this page reads budgets as ${TREE_ASSET.symbol} (${TREE_ASSET.id}). Spend shown here comes from HCS receipts instead.`,
+    )
+  } else if (!spentReport && config.gatewayEnabled && nodes.length > 0) {
+    warnings.push(
+      "The gateway's spend ledger (GET /v1/spent) didn't answer, so spend is summed from the most recent HCS receipts and may be low.",
+    )
+  }
+  const subtreeSpent = (name: string) => units(ledgerSpend?.total[name] ?? 0, ledgerSpend?.asset.decimals)
+  const ownSpent = (node: EnsNode): number => {
+    if (!ledgerSpend) return roundAsset(hcsSpend.get(node.name) ?? 0)
+    const children = nodes.filter((n) => n.parent === node.name)
+    return roundAsset(Math.max(0, subtreeSpent(node.name) - children.reduce((sum, c) => sum + subtreeSpent(c.name), 0)))
+  }
+
+  const quarantineOf = (node: EnsNode): { reason: string; by: string } | undefined => {
+    const chain: EnsNode[] = []
+    for (let n: EnsNode | undefined = node; n; n = n.parent ? nodeByName[n.parent] : undefined) chain.unshift(n)
+    for (const n of chain) {
+      if (n.records?.quarantined) return { reason: n.records.quarantined, by: n.name }
+    }
+    return undefined
+  }
+
   const agents: Agent[] = nodes.map((node) => {
-    const budget = node.records?.budget ?? node.mintBudget ?? 0n
-    const services = node.records?.allowedServices ?? []
-    const maxPerCall = units(node.records?.maxPerCall ?? budget)
-    const description = node.aliasTo
-      ? `Alias of ${node.aliasTo} — shares its records on-chain, no duplication`
-      : node.transferable
-        ? `Transferable ENSv2 subname on ${config.ensChainName}`
-        : `Non-transferable ENSv2 subname on ${config.ensChainName}`
+    const records = node.records
+    const budget = records?.budget ?? node.mintBudget ?? 0n
+    const services = records?.allowedServices ?? []
+    const maxPerCall = units(records?.maxPerCall ?? budget)
+    const quarantine = quarantineOf(node)
+    const description = node.transferable
+      ? `Transferable ENSv2 subname on ${config.ensNetworkLabel}`
+      : `Non-transferable ENSv2 subname on ${config.ensNetworkLabel}`
     return {
       id: node.name,
       name: node.name,
@@ -293,7 +349,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       parentId: node.parent,
       children: nodes.filter((n) => n.parent === node.name).map((n) => n.name),
       authority: units(budget),
-      spent: Math.round((ownSpend.get(node.name) ?? 0) * 1e6) / 1e6,
+      spent: ownSpent(node),
       status: statusOf(node),
       createdAt: new Date(node.createdAt ?? Date.now()).toISOString(),
       expiresAt: node.expiresAt ? new Date(node.expiresAt).toISOString() : undefined,
@@ -312,12 +368,21 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
         subregistry: node.subregistry,
         resolver: node.resolver,
         maxPerCall,
-        ratePerMinute: units(node.records?.ratePerMinute ?? 0n),
+        ratePerMinute: units(records?.ratePerMinute ?? 0n),
         allowedServices: services,
+        allowedAssets: records?.allowedAssets ?? [],
+        swapBudget: records?.swapBudget !== undefined ? units(records.swapBudget) : undefined,
+        swapMaxPerCall: records?.swapMaxPerCall !== undefined ? units(records.swapMaxPerCall) : undefined,
+        quarantined: quarantine?.reason,
+        quarantinedBy: quarantine?.by,
+        quarantineAllows: records?.quarantineAllows ?? [],
+        quarantineMaxPerCall: units(records?.quarantineMaxPerCall ?? 0n),
+        quarantineSwapMaxPerCall:
+          records?.quarantineSwapMaxPerCall !== undefined ? units(records.quarantineSwapMaxPerCall) : undefined,
+        signer: records?.signer,
         canParent: node.bound && Boolean(node.subregistry) && node.status === 'active',
         createdTx: node.createdTx,
         recordsError: node.recordsError,
-        aliasTo: node.aliasTo,
         mintSource: node.mintSource,
         locked: node.locked,
         transferable: node.transferable,
@@ -342,6 +407,14 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       maxPerCall: agent.mandate!.maxPerCall,
       ratePerMinute: agent.mandate!.ratePerMinute,
       allowedServices: agent.mandate!.allowedServices,
+      allowedAssets: agent.mandate!.allowedAssets,
+      swapBudget: agent.mandate!.swapBudget,
+      swapMaxPerCall: agent.mandate!.swapMaxPerCall,
+      quarantined: agent.mandate!.quarantined,
+      quarantinedBy: agent.mandate!.quarantinedBy,
+      quarantineAllows: agent.mandate!.quarantineAllows,
+      quarantineMaxPerCall: agent.mandate!.quarantineMaxPerCall,
+      quarantineSwapMaxPerCall: agent.mandate!.quarantineSwapMaxPerCall,
       resolver: agent.mandate!.resolver,
     },
   }))
@@ -405,7 +478,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     claimed.add(url)
     if (listings.has(entry.body.provider)) continue
     const a = entry.body
-    const decimals = a.asset === TREE_ASSET.symbol ? TREE_ASSET.decimals : a.asset === 'HBAR' ? 8 : 6
+    const decimals = a.asset === 'HBAR' ? HBAR_DECIMALS : TREE_ASSET.decimals
     listings.set(a.provider, {
       provider: a.provider,
       model: a.model,
@@ -439,9 +512,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
         name: l.provider,
         category: l.category.charAt(0).toUpperCase() + l.category.slice(1),
         connected: l.connected,
-        resource: (['inference', 'compute', 'storage', 'networking'].includes(l.category)
-          ? l.category
-          : 'inference') as Service['resource'],
+        resource: (RESOURCES.includes(l.category as ResourceKind) ? l.category : 'inference') as Service['resource'],
         endpoint: l.base_url,
         listing: {
           description: l.description,
@@ -468,7 +539,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
                 `${price(l.pricing.minimum)} minimum`,
               ],
           asset: l.asset.symbol,
-          network: l.network.includes('mainnet') ? 'Hedera mainnet' : 'Hedera testnet',
+          network: NETWORK_LABEL[hederaNetwork(l.network)],
           registeredVia: l.registeredVia,
           announcedAt: l.announcedAt,
           authorizedAgents: nodes.filter((n) => n.parent && permits(n.name, l.category)).map((n) => n.name),

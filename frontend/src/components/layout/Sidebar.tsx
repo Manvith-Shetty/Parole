@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { config, hashscanUrl } from '../../lib/config'
+import { config, hashscanUrl, NETWORK_LABEL } from '../../lib/config'
 import { treeAsset } from '../../lib/live/adapter'
 import { useLeash } from '../../lib/store'
 import { cx, money } from '../../lib/utils'
@@ -11,6 +11,7 @@ import {
   IconPolicies,
   IconServices,
   IconSettings,
+  IconSpending,
 } from './icons'
 
 const NAV = [
@@ -18,6 +19,7 @@ const NAV = [
   { to: '/agents', label: 'Agents', Icon: IconAgents },
   { to: '/services', label: 'Services', Icon: IconServices },
   { to: '/autopilot', label: 'Autopilot', Icon: IconAutopilot },
+  { to: '/trading', label: 'Trading', Icon: IconSpending },
   { to: '/policies', label: 'Policies', Icon: IconPolicies },
   { to: '/activity', label: 'Activity', Icon: IconActivity },
   { to: '/settings', label: 'Settings', Icon: IconSettings },
@@ -25,7 +27,6 @@ const NAV = [
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { network, live } = useLeash()
-  const testnet = network === 'hedera-testnet'
 
   return (
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r border-line bg-[#0a0b0e]">
@@ -73,7 +74,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <div>
               <p className="text-[11.5px] text-faint">Network</p>
               <p className="mt-1 text-[13px] text-ink">
-                {testnet ? 'Hedera Testnet' : 'Hedera Mainnet'}
+                {NETWORK_LABEL[network]}
               </p>
               <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-authority">
                 <span className="relative flex h-1.5 w-1.5">

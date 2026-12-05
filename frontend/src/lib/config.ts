@@ -21,36 +21,105 @@ function pairs(key: string, fallback: string): Record<string, string> {
   )
 }
 
-const hederaNetwork = read('VITE_HEDERA_NETWORK', 'testnet') as 'testnet' | 'mainnet'
+interface EnsPreset {
+  name: string
+  label: string
+  explorer: string
+  rpc: string
+  fallbacks: string
+}
+
+const ENS_PRESETS: Record<number, EnsPreset> = {
+  1: {
+    name: 'Mainnet',
+    label: 'Ethereum Mainnet',
+    explorer: 'https://etherscan.io',
+    rpc: 'https://ethereum-rpc.publicnode.com',
+    fallbacks: 'https://eth.drpc.org,https://ethereum-rpc.publicnode.com',
+  },
+  11155111: {
+    name: 'Sepolia',
+    label: 'Ethereum Sepolia',
+    explorer: 'https://sepolia.etherscan.io',
+    rpc: 'https://ethereum-sepolia-rpc.publicnode.com',
+    fallbacks: 'https://sepolia.gateway.tenderly.co,https://ethereum-sepolia-rpc.publicnode.com',
+  },
+}
+
+export type HederaNetwork = 'testnet' | 'mainnet'
+
+interface HederaPreset {
+  name: string
+  mirror: string
+  facilitator: string
+  tokenId: string
+  topic: string
+  payer: string
+}
+
+const HEDERA_PRESETS: Record<HederaNetwork, HederaPreset> = {
+  testnet: {
+    name: 'Hedera Testnet',
+    mirror: 'https://testnet.mirrornode.hedera.com',
+    facilitator: 'https://api.testnet.blocky402.com',
+    tokenId: '0.0.429274',
+    topic: '0.0.10494264',
+    payer: '0.0.10499031',
+  },
+  mainnet: {
+    name: 'Hedera Mainnet',
+    mirror: 'https://mainnet.mirrornode.hedera.com',
+    facilitator: 'https://api.blocky402.com',
+    tokenId: '0.0.456858',
+    topic: '',
+    payer: '',
+  },
+}
+
+const ensChainId = Number(read('VITE_ENS_CHAIN_ID', '11155111'))
+const ensPreset: EnsPreset = ENS_PRESETS[ensChainId] ?? {
+  name: `Chain ${ensChainId}`,
+  label: `Chain ${ensChainId}`,
+  explorer: '',
+  rpc: '',
+  fallbacks: '',
+}
+const ensChainName = read('VITE_ENS_CHAIN_NAME', ensPreset.name)
+
+const hederaNetwork: HederaNetwork = read('VITE_HEDERA_NETWORK', 'testnet') === 'mainnet' ? 'mainnet' : 'testnet'
+const hederaPreset = HEDERA_PRESETS[hederaNetwork]
+
+const topRegistry = read('VITE_ENS_TOP_REGISTRY', '')
+const registrar = read('VITE_ENS_REGISTRAR', '')
 
 export type DataMode = 'live' | 'demo'
 
 export const config = {
   defaultMode: (read('VITE_DEFAULT_MODE', 'live') === 'demo' ? 'demo' : 'live') as DataMode,
 
-  ensChainId: Number(read('VITE_ENS_CHAIN_ID', '11155111')),
-  ensChainName: read('VITE_ENS_CHAIN_NAME', 'Sepolia'),
-  ethExplorerUrl: read('VITE_ETH_EXPLORER_URL', 'https://sepolia.etherscan.io').replace(/\/$/, ''),
+  ensChainId,
+  ensChainName,
+  ensNetworkLabel: read('VITE_ENS_NETWORK_LABEL', ENS_PRESETS[ensChainId] ? ensPreset.label : ensChainName),
+  ethExplorerUrl: read('VITE_ETH_EXPLORER_URL', ensPreset.explorer).replace(/\/$/, ''),
   multicall3: read('VITE_MULTICALL3_ADDRESS', '0xca11bde05977b3631167028862be2a173976ca11'),
-  sepoliaRpcUrl: read('VITE_SEPOLIA_RPC_URL', 'https://ethereum-sepolia-rpc.publicnode.com'),
-  rpcFallbacks: list(
-    'VITE_SEPOLIA_RPC_FALLBACKS',
-    'https://sepolia.gateway.tenderly.co,https://ethereum-sepolia-rpc.publicnode.com',
-  ),
+  ensRpcUrl: read('VITE_ENS_RPC_URL', ensPreset.rpc),
+  rpcFallbacks: list('VITE_ENS_RPC_FALLBACKS', ensPreset.fallbacks),
   ensLogWindow: BigInt(read('VITE_ENS_LOG_WINDOW', '45000')),
-  topRegistry: read('VITE_ENS_TOP_REGISTRY', '0x51d32dfa5baf7e3e1d718fdd37d0c346c5ba7838'),
-  registrar: read('VITE_ENS_REGISTRAR', '0x33699c74f777c581db3b9c7079d87b778cae2312'),
-  fromBlock: BigInt(read('VITE_ENS_FROM_BLOCK', '11684263')),
+  topRegistry,
+  registrar,
+  fromBlock: BigInt(read('VITE_ENS_FROM_BLOCK', '0')),
+  treeConfigured: /^0x[0-9a-fA-F]{40}$/.test(topRegistry),
 
   hederaNetwork,
-  hederaNetworkName: read('VITE_HEDERA_NETWORK_NAME', hederaNetwork === 'mainnet' ? 'Hedera Mainnet' : 'Hedera Testnet'),
+  hederaNetworkName: read('VITE_HEDERA_NETWORK_NAME', hederaPreset.name),
   hashscanBaseUrl: read('VITE_HASHSCAN_URL', 'https://hashscan.io').replace(/\/$/, ''),
-  mirrorUrl: read('VITE_HEDERA_MIRROR_URL', 'https://testnet.mirrornode.hedera.com'),
-  hcsTopicId: read('VITE_HCS_TOPIC_ID', '0.0.10494264'),
-  payerAccount: read('VITE_HEDERA_PAYER_ACCOUNT', '0.0.10499031'),
+  mirrorUrl: read('VITE_HEDERA_MIRROR_URL', hederaPreset.mirror).replace(/\/$/, ''),
+  facilitatorUrl: read('VITE_FACILITATOR_URL', hederaPreset.facilitator).replace(/\/$/, ''),
+  hcsTopicId: read('VITE_HCS_TOPIC_ID', hederaPreset.topic),
+  payerAccount: read('VITE_HEDERA_PAYER_ACCOUNT', hederaPreset.payer),
   assetSymbol: read('VITE_ASSET_SYMBOL', 'USDC'),
   assetDecimals: Number(read('VITE_ASSET_DECIMALS', '6')),
-  assetTokenId: read('VITE_ASSET_TOKEN_ID', '0.0.429274'),
+  assetTokenId: read('VITE_ASSET_TOKEN_ID', hederaPreset.tokenId),
 
   gatewayEnabled: read('VITE_GATEWAY_ENABLED', 'true') !== 'false',
   gatewayUrl: read('VITE_GATEWAY_URL', '/api').replace(/\/$/, ''),
@@ -58,7 +127,7 @@ export const config = {
   pollMs: Number(read('VITE_POLL_MS', '15000')),
 
   defaultAgent: read('VITE_DEFAULT_AGENT', 'sub.agent.root'),
-  services: list('VITE_SERVICES', 'inference,compute,ops,data'),
+  services: list('VITE_SERVICES', 'inference,compute,ops,swap'),
   defaultTasks: {
     inference: read('VITE_DEFAULT_TASK_INFERENCE', "Explain Hedera's hashgraph consensus in three sentences."),
     compute: read('VITE_DEFAULT_TASK_COMPUTE', 'Run a Redis cache for 10 minutes.'),
@@ -71,8 +140,20 @@ export const config = {
   diagnosisEstimate: Number(read('VITE_AUTOPILOT_DIAGNOSIS_ESTIMATE', '1000')),
 
   runnerEnabled: read('VITE_RUNNER_ENABLED', 'true') !== 'false',
-  runnerUrl: read('VITE_RUNNER_URL', '/runner'),
-  runnerToken: read('VITE_RUNNER_TOKEN', ''),
+  runnerUrl: read('VITE_RUNNER_URL', '/runner').replace(/\/$/, ''),
+}
+
+export const NETWORK_LABEL = {
+  'hedera-testnet': HEDERA_PRESETS.testnet.name,
+  'hedera-mainnet': HEDERA_PRESETS.mainnet.name,
+  ethereum: config.ensNetworkLabel,
+} as const
+
+export const liveHederaNetwork = config.hederaNetwork === 'mainnet' ? ('hedera-mainnet' as const) : ('hedera-testnet' as const)
+
+export function roundAsset(value: number, decimals: number = config.assetDecimals): number {
+  const scale = 10 ** decimals
+  return Math.round(value * scale) / scale
 }
 
 export function hashscanUrl(

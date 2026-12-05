@@ -24,7 +24,7 @@ export function StatusBadge({
   )
 }
 
-export function StatusDot({ status, live = false }: { status: AgentStatus; live?: boolean }) {
+function StatusDot({ status, live = false }: { status: AgentStatus; live?: boolean }) {
   const tone = STATUS_TONE[status]
   return (
     <span className="relative inline-flex h-1.5 w-1.5 shrink-0">
@@ -65,10 +65,20 @@ export function Pill({
   )
 }
 
-export function Mono({ children, className }: { children: ReactNode; className?: string }) {
+export function QuarantineBadge({ agent, size = 'md' }: { agent: Agent; size?: 'sm' | 'md' }) {
+  const mandate = agent.mandate
+  if (!mandate?.quarantined) return null
+  const inherited = mandate.quarantinedBy && mandate.quarantinedBy !== agent.id
   return (
-    <span className={cx('font-mono text-[12px] tracking-tight text-ink-dim', className)}>
-      {children}
+    <span
+      title={`${inherited ? `${mandate.quarantinedBy} is quarantined` : 'Quarantined'}: ${mandate.quarantined}`}
+      className={cx(
+        'inline-flex items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 font-medium text-warn',
+        size === 'sm' ? 'h-5 px-2 text-[11.5px]' : 'h-6 px-2.5 text-[12px]',
+      )}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
+      {inherited ? 'Quarantined via parent' : 'Quarantined'}
     </span>
   )
 }
@@ -77,7 +87,6 @@ export function TraitPills({ agent, className }: { agent: Agent; className?: str
   const mandate = agent.mandate
   if (!mandate) return null
   const traits: Array<{ label: string; tone: 'delegated' | 'warn' | 'authority' }> = []
-  if (mandate.aliasTo) traits.push({ label: `Alias → ${mandate.aliasTo}`, tone: 'delegated' })
   if (mandate.locked) traits.push({ label: 'Records locked', tone: 'warn' })
   if (mandate.transferable) traits.push({ label: 'Transferable', tone: 'authority' })
   if (traits.length === 0) return null

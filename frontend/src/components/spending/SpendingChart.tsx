@@ -150,15 +150,3 @@ function niceStep(raw: number): number {
   const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
   return step * magnitude
 }
-
-export function Sparkline({ points, tone = '#35e0ae' }: { points: DayPoint[]; tone?: string }) {
-  const max = Math.max(0, ...points.map((p) => p.total)) || 1
-  const d = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'}${(i / Math.max(1, points.length - 1)) * 100} ${18 - (p.total / max) * 16}`)
-    .join(' ')
-  return (
-    <svg viewBox="0 0 100 20" className="h-5 w-full" preserveAspectRatio="none" aria-hidden>
-      <path d={d} fill="none" stroke={tone} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-    </svg>
-  )
-}

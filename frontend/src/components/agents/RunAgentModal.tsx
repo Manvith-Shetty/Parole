@@ -192,7 +192,7 @@ export function RunAgentModal({
         (step) => {
           acc = reduce(acc, step)
           setRun(acc)
-          if (step.step === 'result') void live.refresh(true)
+          if (step.step === 'result') void live.refresh({ force: true })
         },
         controller.signal,
       )
@@ -213,7 +213,7 @@ export function RunAgentModal({
       }
     } finally {
       setRunning(false)
-      void live.refresh(true)
+      void live.refresh({ force: true })
     }
   }
 

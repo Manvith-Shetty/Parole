@@ -1,5 +1,6 @@
 import { config } from '../config'
 import type { PolicyDecision } from '../gateway/types'
+import { withToken } from '../auth/adminToken'
 
 export interface AssetInfo {
   id: string
@@ -106,13 +107,18 @@ export type RunStep =
   | { step: 'error'; message: string }
   | { step: 'done'; elapsed_ms: number }
 
+export type QuarantineMode = 'off' | 'mock' | 'ens'
+
 export interface RunnerInfo {
   payer: string
   providers: string[]
+  topic?: string | null
   max_atomic: number
   max_output_tokens: number
   requires_token: boolean
   planner?: string | null
+  quarantine?: QuarantineMode
+  trader?: boolean
 }
 
 export interface ProviderEntry {
@@ -146,21 +152,20 @@ export interface RunRequest {
   budget_atomic?: number
 }
 
-function url(path: string): string {
-  return `${config.runnerUrl.replace(/\/$/, '')}${path}`
+export function runnerUrl(path: string): string {
+  return `${config.runnerUrl}${path}`
 }
 
-function headers(extra: Record<string, string> = {}): Record<string, string> {
-  return config.runnerToken ? { ...extra, authorization: `Bearer ${config.runnerToken}` } : extra
-}
-
-async function failure(response: Response): Promise<Error> {
+export async function failure(response: Response): Promise<Error> {
   const text = await response.text().catch(() => '')
+  let message: string | undefined
   try {
-    const body = JSON.parse(text) as { error?: string }
-    if (body.error) return new Error(body.error)
+    message = (JSON.parse(text) as { error?: string }).error
   } catch {
+    message = undefined
   }
+  if (message) return new Error(message)
+  if (response.status === 401) return new Error('The runner needs its admin token for this. Enter it when asked.')
   if (response.status === 502 || response.status === 504 || response.status === 500) {
     return new Error("The agent runner isn't answering. Start it with `cargo run -p agent --bin agent-runner`.")
   }
@@ -168,7 +173,7 @@ async function failure(response: Response): Promise<Error> {
 }
 
 export async function getRunner(signal?: AbortSignal): Promise<RunnerInfo> {
-  const response = await fetch(url('/v1/runner'), { headers: headers(), signal })
+  const response = await fetch(runnerUrl('/v1/runner'), { signal })
   if (!response.ok) throw await failure(response)
   return (await response.json()) as RunnerInfo
 }
@@ -180,22 +185,24 @@ export interface ProviderResources {
 }
 
 export async function getResources(signal?: AbortSignal): Promise<ProviderResources[]> {
-  const response = await fetch(url('/v1/resources'), { headers: headers(), signal })
+  const response = await fetch(runnerUrl('/v1/resources'), { signal })
   if (!response.ok) throw await failure(response)
   return ((await response.json()) as { providers: ProviderResources[] }).providers
 }
 
 export async function stopResource(baseUrl: string, id: string): Promise<void> {
-  const response = await fetch(url('/v1/resources/stop'), {
-    method: 'POST',
-    headers: headers({ 'content-type': 'application/json' }),
-    body: JSON.stringify({ base_url: baseUrl, id }),
-  })
+  const response = await withToken('runner', (auth) =>
+    fetch(runnerUrl('/v1/resources/stop'), {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ base_url: baseUrl, id }),
+    }),
+  )
   if (!response.ok) throw await failure(response)
 }
 
 export async function getProviders(signal?: AbortSignal): Promise<ProviderEntry[]> {
-  const response = await fetch(url('/v1/providers'), { headers: headers(), signal })
+  const response = await fetch(runnerUrl('/v1/providers'), { signal })
   if (!response.ok) throw await failure(response)
   return ((await response.json()) as { providers: ProviderEntry[] }).providers
 }
@@ -205,12 +212,14 @@ export async function runAgent(
   onStep: (step: RunStep) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(url('/v1/run'), {
-    method: 'POST',
-    headers: headers({ 'content-type': 'application/json', accept: 'text/event-stream' }),
-    body: JSON.stringify(request),
-    signal,
-  })
+  const response = await withToken('runner', (auth) =>
+    fetch(runnerUrl('/v1/run'), {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json', accept: 'text/event-stream' },
+      body: JSON.stringify(request),
+      signal,
+    }),
+  )
   if (!response.ok || !response.body) throw await failure(response)
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -228,10 +237,13 @@ export async function runAgent(
         .map((line) => line.slice(5).trimStart())
         .join('\n')
       if (!data) continue
+      let parsed: RunStep | null = null
       try {
-        onStep(JSON.parse(data) as RunStep)
+        parsed = JSON.parse(data) as RunStep
       } catch {
+        parsed = null
       }
+      if (parsed) onStep(parsed)
     }
   }
 }
@@ -260,4 +272,48 @@ export function readRequirements(requirements: unknown): {
     asset: str(first.asset),
     feePayer: str((first.extra as Record<string, unknown> | undefined)?.feePayer),
   }
+}
+
+export type TradeStep = { step: string; pass?: 'tainted' | 'clean'; [key: string]: unknown }
+
+export interface TradeRefusal {
+  reason: string
+  blocker: string
+  detail: string
+}
+
+export interface TradePass {
+  pass: 'tainted' | 'clean'
+  traded: boolean
+  skipped?: boolean
+  decision?: string
+  tx?: string
+  refusal?: TradeRefusal | null
+  error?: string
+}
+
+export interface TradeOutcome {
+  status: 'done' | 'failed'
+  reason?: string
+  with_news?: TradePass
+  prices_only?: TradePass | null
+}
+
+export interface TradeResult {
+  agent: string
+  account: string
+  outcome: TradeOutcome
+  steps: TradeStep[]
+}
+
+export async function trade(body: { news?: string; source?: string }): Promise<TradeResult> {
+  const response = await withToken('runner', (auth) =>
+    fetch(runnerUrl('/v1/trade'), {
+      method: 'POST',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  )
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as TradeResult
 }

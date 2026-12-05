@@ -4,7 +4,7 @@ import { useToast } from '../../app/toast'
 import { treeAsset, toAtomic } from '../../lib/live/adapter'
 import { explain, toLabel, type CreateStep } from '../../lib/live/wallet'
 import { useLeash } from '../../lib/store'
-import { config } from '../../lib/config'
+import { config, roundAsset } from '../../lib/config'
 import { cx, formatDate, money, ratio } from '../../lib/utils'
 import { Button } from '../common/Button'
 import { Checkbox, Label, MoneyInput, Select, TextInput } from '../common/Field'
@@ -54,7 +54,7 @@ export function CreateLiveAgentModal({
         .filter((c) => c && c.status !== 'revoked' && c.status !== 'expired')
         .reduce((sum, c) => sum + c.authority, 0)
     : 0
-  const ceiling = Math.max(0, Math.round(((parent?.authority ?? 0) - delegatedAlready) * 1e6) / 1e6)
+  const ceiling = Math.max(0, roundAsset((parent?.authority ?? 0) - delegatedAlready))
   const over = typeof budget === 'number' && budget > ceiling
   const parentExpiry = parent?.expiresAt ? new Date(parent.expiresAt) : undefined
   const defaultExpiry = parentExpiry ? parentExpiry.toISOString().slice(0, 10) : ''
@@ -82,7 +82,7 @@ export function CreateLiveAgentModal({
         <ModalHead id="create-live-title" title="Create Agent" onClose={onClose} />
         <p className="copy px-6 py-6 text-[13px] text-muted">
           No agent in the live tree can mint children right now. A parent needs a subregistry and a
-          binding in the MandateRegistrar — see contracts/DEPLOY.md.
+          binding in the MandateRegistrar, which contracts/script/DeployQuarantine.s.sol sets up.
         </p>
         <ModalFoot>
           <span />
@@ -106,6 +106,7 @@ export function CreateLiveAgentModal({
             registry: node.registry,
             subregistry: node.subregistry,
             resolver: node.resolver,
+            records: node.records?.raw,
           },
           label,
           budget: toAtomic(budget),
@@ -119,7 +120,7 @@ export function CreateLiveAgentModal({
           setProgress(next)
         },
       )
-      push({ tone: 'success', title: 'Agent created', body: `${fullName} was minted on ${config.ensChainName}.` })
+      push({ tone: 'success', title: 'Agent created', body: `${fullName} was minted on ${config.ensNetworkLabel}.` })
       onClose()
       navigate(`/agents/${fullName}`)
     } catch (err) {
@@ -139,7 +140,7 @@ export function CreateLiveAgentModal({
   const treeOwner = parent?.account?.toLowerCase()
   const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
   const signerNote = !live.hasWallet
-    ? `Both signatures happen on ${config.ensChainName}, so this needs an Ethereum wallet such as MetaMask, not a Hedera account.`
+    ? `Both signatures happen on ${config.ensNetworkLabel}, so this needs an Ethereum wallet such as MetaMask, not a Hedera account.`
     : live.account && treeOwner && live.account.toLowerCase() !== treeOwner
       ? `Only ${short(treeOwner)}, which owns this tree, can write the records. Switch to that account, or this is refused before anything is signed.`
       : null
@@ -337,7 +338,7 @@ export function CreateLiveAgentModal({
                 {(
                   [
                     ['mint', 'MandateRegistrar.registerChild — mints the name, checks budget and expiry'],
-                    ['records', 'Resolver multicall: writes the five policy records'],
+                    ['records', 'Resolver multicall: writes the policy records, inheriting swap and quarantine limits'],
                   ] as const
                 ).map(([key, text], i) => (
                   <li

@@ -5,7 +5,6 @@ import {
   custom,
   encodeFunctionData,
   getAddress,
-  namehash,
   UserRejectedRequestError,
   type Address,
   type EIP1193Provider,
@@ -13,7 +12,7 @@ import {
 } from 'viem'
 import { ensChain } from './chain'
 import { config } from '../config'
-import { client, labelhashOf, registrarAbi, registryAbi, resolverAbi } from './ens'
+import { client, dnsEncode, labelhashOf, registrarAbi, registryAbi, resolverAbi, type RecordKey } from './ens'
 
 declare global {
   interface Window {
@@ -28,7 +27,7 @@ export function hasInjectedWallet(): boolean {
 function walletClient() {
   if (!window.ethereum) {
     throw new Error(
-      `No browser wallet found. The agent tree lives on ${config.ensChainName}, so this needs an Ethereum wallet such as MetaMask — not a Hedera account.`,
+      `No browser wallet found. The agent tree lives on ${config.ensNetworkLabel}, so this needs an Ethereum wallet such as MetaMask, not a Hedera account.`,
     )
   }
   return createWalletClient({ chain: ensChain, transport: custom(window.ethereum) })
@@ -59,9 +58,13 @@ export async function currentAccount(): Promise<Address | undefined> {
 }
 
 const REASONS: Record<string, (args: readonly unknown[]) => string> = {
+  NotOwner: () => "Only the MandateRegistrar's owner can do this.",
+  NotMinter: () => "The connected account isn't the MandateRegistrar's owner or an approved minter, so it can't register children.",
+  WrongRegistry: ([expected, given]) =>
+    `The parent's subregistry is ${String(expected)}, not ${String(given)}. Refresh the tree and try again.`,
   BudgetExceedsParent: ([budget, parent]) =>
     `Budget ${budget} exceeds the parent's budget of ${parent} (raw units).`,
-  ExpiryExceedsParent: () => "Expiry is later than the parent's — a child can't outlive its parent.",
+  ExpiryExceedsParent: () => "Expiry is later than the parent's. A child can't outlive its parent.",
   ExpiryNotFuture: () => 'Expiry must be in the future.',
   ParentNotBound: () => "The registrar has no binding for this parent, so it can't mint children yet.",
   ParentExpired: () => 'The parent has expired or been revoked.',
@@ -79,7 +82,7 @@ export function explain(error: unknown, who?: string): string {
       const name = revert.data?.errorName
       if (name && REASONS[name]) return REASONS[name](revert.data?.args ?? [])
       return `The contract refused this transaction. The connected account probably lacks the role for it${
-        who ? ` — connect ${who}, which owns this tree` : ''
+        who ? `; connect ${who}, which owns this tree` : ''
       }.`
     }
     return error.shortMessage
@@ -87,9 +90,12 @@ export function explain(error: unknown, who?: string): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function send(
-  request: Parameters<typeof client.simulateContract>[0],
-): Promise<Hash> {
+export interface Sent {
+  hash: Hash
+  block: bigint
+}
+
+async function send(request: Parameters<typeof client.simulateContract>[0]): Promise<Sent> {
   const wallet = walletClient()
   await ensureChain(wallet)
   const [account] = await wallet.getAddresses()
@@ -98,7 +104,7 @@ async function send(
   const hash = await wallet.writeContract(simulated as never)
   const receipt = await client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error(`Transaction ${hash} reverted.`)
-  return hash
+  return { hash, block: receipt.blockNumber }
 }
 
 interface NodeRef {
@@ -106,7 +112,7 @@ interface NodeRef {
   registry: string
 }
 
-export function revoke(node: NodeRef): Promise<Hash> {
+export function revoke(node: NodeRef): Promise<Sent> {
   return send({
     address: getAddress(node.registry.toLowerCase()),
     abi: registryAbi,
@@ -115,7 +121,7 @@ export function revoke(node: NodeRef): Promise<Hash> {
   })
 }
 
-export function renew(node: NodeRef, expiry: bigint): Promise<Hash> {
+export function renew(node: NodeRef, expiry: bigint): Promise<Sent> {
   return send({
     address: getAddress(node.registry.toLowerCase()),
     abi: registryAbi,
@@ -124,8 +130,42 @@ export function renew(node: NodeRef, expiry: bigint): Promise<Hash> {
   })
 }
 
+interface RecordTarget {
+  name: string
+  resolver?: string
+}
+
+function recordsCall(target: RecordTarget, records: Array<[string, string]>) {
+  if (!target.resolver) throw new Error(`${target.name} has no resolver, so its records can't be written.`)
+  const name = dnsEncode(target.name)
+  const calls = records.map(([key, value]) =>
+    encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [name, key, value] }),
+  )
+  return {
+    address: getAddress(target.resolver.toLowerCase()),
+    abi: resolverAbi,
+    functionName: 'multicall',
+    args: [calls],
+  } as const
+}
+
+export function setRecords(target: RecordTarget, records: Array<[string, string]>): Promise<Sent> {
+  return send(recordsCall(target, records))
+}
+
+export function setQuarantine(target: RecordTarget, reason: string | null): Promise<Sent> {
+  return setRecords(target, [['quarantined', reason && reason.trim() ? reason.trim() : '0']])
+}
+
 export interface ChildSpec {
-  parent: { name: string; label: string; registry: string; subregistry: string; resolver: string }
+  parent: {
+    name: string
+    label: string
+    registry: string
+    subregistry: string
+    resolver: string
+    records?: Partial<Record<RecordKey, string>>
+  }
   label: string
   budget: bigint
   maxPerCall: bigint
@@ -136,27 +176,33 @@ export interface ChildSpec {
 
 export type CreateStep = 'mint' | 'records'
 
-export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) => void): Promise<Hash[]> {
+const INHERITED: RecordKey[] = [
+  'allowedAssets',
+  'swapBudget',
+  'swapMaxPerCall',
+  'quarantineAllows',
+  'quarantineMaxPerCall',
+  'quarantineSwapMaxPerCall',
+]
+
+export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) => void): Promise<Sent[]> {
+  if (!config.registrar) throw new Error('No MandateRegistrar is configured. Set VITE_ENS_REGISTRAR.')
   const owner = (await currentAccount()) ?? (await connect())
   const resolver = getAddress(spec.parent.resolver.toLowerCase())
+  const inherited = spec.parent.records ?? {}
 
-  const node = namehash(`${spec.label}.${spec.parent.name}`)
-  const setText = (key: string, value: string) =>
-    encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [node, key, value] })
-  const writeRecords = {
-    address: resolver,
-    abi: resolverAbi,
-    functionName: 'multicall',
-    args: [
-      [
-        setText('budget', spec.budget.toString()),
-        setText('maxPerCall', spec.maxPerCall.toString()),
-        setText('ratePerMinute', spec.ratePerMinute.toString()),
-        setText('allowedServices', spec.allowedServices.join(',')),
-        setText('allowedAssets', config.assetTokenId),
-      ],
-    ],
-  } as const
+  const records: Array<[string, string]> = [
+    ['budget', spec.budget.toString()],
+    ['maxPerCall', spec.maxPerCall.toString()],
+    ['ratePerMinute', spec.ratePerMinute.toString()],
+    ['allowedServices', spec.allowedServices.join(',')],
+    ...INHERITED.filter((key) => (inherited[key] ?? '').trim() !== '').map(
+      (key) => [key, inherited[key]!.trim()] as [string, string],
+    ),
+    ['quarantined', '0'],
+  ]
+  if (!(inherited.allowedAssets ?? '').trim()) records.push(['allowedAssets', config.assetSymbol])
+  const writeRecords = recordsCall({ name: `${spec.label}.${spec.parent.name}`, resolver }, records)
 
   await client.simulateContract({ ...writeRecords, account: owner } as never)
 
@@ -178,8 +224,8 @@ export async function createChild(spec: ChildSpec, onStep: (step: CreateStep) =>
   })
 
   onStep('records')
-  const records = await send(writeRecords)
-  return [minted, records]
+  const written = await send(writeRecords)
+  return [minted, written]
 }
 
 export function toLabel(name: string): string {

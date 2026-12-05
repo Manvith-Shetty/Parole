@@ -7,6 +7,8 @@ export type ResourceKind =
   | 'inference'
   | 'networking'
   | 'secrets'
+  | 'ops'
+  | 'swap'
 
 export interface PermissionLimits {
   transaction?: number
@@ -54,10 +56,18 @@ export interface LiveMandate {
   maxPerCall: number
   ratePerMinute: number
   allowedServices: string[]
+  allowedAssets: string[]
+  swapBudget?: number
+  swapMaxPerCall?: number
+  quarantined?: string
+  quarantinedBy?: string
+  quarantineAllows: string[]
+  quarantineMaxPerCall: number
+  quarantineSwapMaxPerCall?: number
+  signer?: string
   canParent: boolean
   createdTx?: string
   recordsError?: string
-  aliasTo?: string
   mintSource?: 'registrar' | 'direct'
   locked?: boolean
   transferable?: boolean
@@ -72,8 +82,10 @@ export type ActivityKind =
   | 'agent.renewed'
   | 'policy.changed'
   | 'compute.stopped'
+  | 'agent.quarantined'
+  | 'agent.cleared'
 
-export type Network = 'hedera-testnet' | 'hedera-mainnet' | 'ethereum-sepolia'
+export type Network = 'hedera-testnet' | 'hedera-mainnet' | 'ethereum'
 
 export interface ActivityEvent {
   id: string
@@ -105,6 +117,7 @@ export interface ActivityEvent {
   hcsSequence?: number
   category?: string
   resource?: string
+  proofLabel?: string
 }
 
 export interface Policy {
@@ -122,6 +135,14 @@ export interface Policy {
     maxPerCall: number
     ratePerMinute: number
     allowedServices: string[]
+    allowedAssets: string[]
+    swapBudget?: number
+    swapMaxPerCall?: number
+    quarantined?: string
+    quarantinedBy?: string
+    quarantineAllows: string[]
+    quarantineMaxPerCall: number
+    quarantineSwapMaxPerCall?: number
     resolver?: string
   }
 }
@@ -169,12 +190,6 @@ export interface AgentDraft {
   expiresTime: string
   onExpiry: 'revoke' | 'freeze'
   policyId?: string
-}
-
-export interface PaymentRequest {
-  agentId: string
-  amount: number
-  service: string
 }
 
 export interface PaymentDecision {

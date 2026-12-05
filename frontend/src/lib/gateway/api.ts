@@ -1,12 +1,5 @@
 import { config } from '../config'
-import type {
-  PolicyDecision,
-  Receipt,
-  Refusal,
-  RevokeMandateRequest,
-  SeedMandateRequest,
-  ServiceManifest,
-} from './types'
+import type { PolicyDecision, Receipt, Refusal, ServiceManifest, SpentReport } from './types'
 
 const BASE = config.gatewayUrl
 
@@ -23,9 +16,9 @@ async function json<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let message = text
     try {
-      const body = JSON.parse(text) as { error?: string }
-      if (body.error) message = body.error
+      message = (JSON.parse(text) as { error?: string }).error ?? text
     } catch {
+      message = text
     }
     throw new ApiError(response.status, message || response.statusText)
   }
@@ -57,28 +50,6 @@ export function authorize(body: {
   }).then(json<PolicyDecision>)
 }
 
-export function seedMandate(body: SeedMandateRequest): Promise<{ seeded: string }> {
-  return fetch(`${BASE}/v1/mandate/seed`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).then(json<{ seeded: string }>)
-}
-
-export function revokeMandate(body: RevokeMandateRequest): Promise<{ revoked: string }> {
-  return fetch(`${BASE}/v1/mandate/revoke`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).then(json<{ revoked: string }>)
-}
-
-export function hashscanTx(network: string, transaction: string): string {
-  const net = network.includes('mainnet') ? 'mainnet' : 'testnet'
-  return `${config.hashscanBaseUrl}/${net}/transaction/${transaction}`
-}
-
-export function hashscanTopic(network: string, topic: string): string {
-  const net = network.includes('mainnet') ? 'mainnet' : 'testnet'
-  return `${config.hashscanBaseUrl}/${net}/topic/${topic}`
+export function getSpent(): Promise<SpentReport> {
+  return fetch(`${BASE}/v1/spent`).then(json<SpentReport>)
 }

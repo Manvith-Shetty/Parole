@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cx } from '../../lib/utils'
 
 export interface MenuItem {
@@ -68,32 +68,5 @@ export function Menu({ items, label = 'Actions' }: { items: MenuItem[]; label?: 
         </div>
       )}
     </div>
-  )
-}
-
-export function IconButton({
-  label,
-  onClick,
-  children,
-  className,
-}: {
-  label: string
-  onClick: () => void
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className={cx(
-        'wash press flex h-8 w-8 items-center justify-center rounded-md border border-line bg-raised text-muted hover:border-line-strong hover:text-ink',
-        className,
-      )}
-    >
-      {children}
-    </button>
   )
 }

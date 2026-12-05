@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useLeash } from '../../lib/store'
 import { statsFor } from '../../lib/selectors'
 import type { ActivityEvent } from '../../lib/types'
-import { config, hashscanUrl } from '../../lib/config'
+import { hashscanUrl, NETWORK_LABEL } from '../../lib/config'
 import { amountIn, cx, formatDateTime, money, shortHash } from '../../lib/utils'
 import { Drawer, Row } from '../common/Drawer'
 import { LimitBar } from '../common/Meter'
@@ -25,18 +25,12 @@ export function TransactionDrawer({
   const policy = policies.find((p) => p.id === event.policyId)
   const stats = agent ? statsFor(index, agent.id) : undefined
   const blocked = event.kind === 'payment.blocked' || event.kind === 'agent.revoked'
+  const warned = event.kind === 'agent.quarantined'
   const isPayment = event.kind === 'payment.approved' || event.kind === 'payment.blocked'
 
-  const explorer =
-    event.explorerUrl ??
-    `${config.hashscanBaseUrl}/${network === 'hedera-mainnet' ? 'mainnet' : 'testnet'}/transaction/${event.txId ?? ''}`
   const eventNetwork = event.source ? event.network : network
-  const networkLabel =
-    eventNetwork === 'ethereum-sepolia'
-      ? `Ethereum ${config.ensChainName}`
-      : eventNetwork === 'hedera-mainnet'
-        ? 'Hedera Mainnet'
-        : 'Hedera Testnet'
+  const explorer = event.explorerUrl ?? hashscanUrl('transaction', event.txId ?? '', eventNetwork)
+  const networkLabel = NETWORK_LABEL[eventNetwork]
   const neutral = event.kind === 'agent.created' || event.kind === 'authority.delegated' || event.kind === 'agent.renewed'
 
   return (
@@ -44,11 +38,19 @@ export function TransactionDrawer({
       <div
         className={cx(
           'rounded-lg border p-4',
-          blocked ? 'border-blocked/35 bg-blocked/[0.06]' : 'border-authority/30 bg-authority/[0.05]',
+          blocked
+            ? 'border-blocked/35 bg-blocked/[0.06]'
+            : warned
+              ? 'border-warn/35 bg-warn/[0.06]'
+              : 'border-authority/30 bg-authority/[0.05]',
         )}
       >
-        <p className={cx('text-[12.5px] font-medium', blocked ? 'text-blocked' : 'text-authority')}>
-          {blocked
+        <p className={cx('text-[12.5px] font-medium', blocked ? 'text-blocked' : warned ? 'text-warn' : 'text-authority')}>
+          {warned
+            ? '! QUARANTINED'
+            : event.kind === 'agent.cleared'
+              ? '✓ QUARANTINE CLEARED'
+              : blocked
             ? event.kind === 'agent.revoked'
               ? '✕ REVOKED'
               : '✕ BLOCKED'
@@ -178,6 +180,7 @@ export function TransactionDrawer({
             </a>
           </Row>
         )}
+        {event.proofLabel && <Row label="Proof">{event.proofLabel}</Row>}
         <Row label="Timestamp">{formatDateTime(event.timestamp)}</Row>
         <Row label="Network">
           {networkLabel}

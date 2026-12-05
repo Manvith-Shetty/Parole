@@ -6,7 +6,7 @@ import { formatDate, money } from '../../lib/utils'
 import { Drawer, Row } from '../common/Drawer'
 import { ButtonLink } from '../common/Button'
 import { RevokeOrRestore } from './AgentActions'
-import { StatusBadge } from '../common/Badge'
+import { QuarantineBadge, StatusBadge } from '../common/Badge'
 import { AuthorityMeter } from '../common/Meter'
 
 export function AgentDrawer({
@@ -36,6 +36,7 @@ export function AgentDrawer({
       subtitle={
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={status} size="sm" />
+          <QuarantineBadge agent={live} size="sm" />
           {blocker && (
             <span className="text-[12px] text-muted">Blocked by {blocker.name}</span>
           )}

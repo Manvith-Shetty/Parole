@@ -18,7 +18,7 @@ export function useRestore() {
       push({
         tone: 'success',
         title: 'Authority restored',
-        body: `${agent.name} was renewed on ${config.ensChainName} and can authorize payments again.`,
+        body: `${agent.name} was renewed on ${config.ensNetworkLabel} and can authorize payments again.`,
       })
     } catch (error) {
       push({ tone: 'blocked', title: 'Restore not sent', body: explain(error, agent.account) })

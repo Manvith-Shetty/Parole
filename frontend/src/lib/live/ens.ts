@@ -1,18 +1,20 @@
 import {
   bytesToHex,
   createPublicClient,
+  decodeAbiParameters,
   decodeEventLog,
   encodeFunctionData,
   getAddress,
   http,
   keccak256,
-  namehash,
   parseAbi,
   parseAbiItem,
   toBytes,
   toEventSelector,
+  zeroHash,
   type Address,
   type Hash,
+  type Hex,
   type Log,
 } from 'viem'
 import { config } from '../config'
@@ -20,30 +22,34 @@ import { ensChain } from './chain'
 
 export const client = createPublicClient({
   chain: ensChain,
-  transport: http(config.sepoliaRpcUrl, { batch: true }),
+  transport: http(config.ensRpcUrl, { batch: true }),
 })
 
 export const registryAbi = parseAbi([
   'function getSubregistry(string label) view returns (address)',
   'function getResolver(string label) view returns (address)',
   'function getExpiry(uint256 anyId) view returns (uint64)',
-  'function roles(uint256 resource, address account) view returns (uint256)',
+  'function roles(uint256 anyId, address account) view returns (uint256)',
   'function unregister(uint256 anyId)',
   'function renew(uint256 anyId, uint64 newExpiry)',
 ])
 
 export const resolverAbi = parseAbi([
-  'function text(bytes32 node, string key) view returns (string)',
-  'function setText(bytes32 node, string key, string value)',
-  'function getAlias(bytes name) view returns (bytes)',
-  'function multicall(bytes[] data) returns (bytes[])',
+  'function resolve(bytes name, bytes data) view returns (bytes)',
+  'function setText(bytes name, string key, string value)',
+  'function multicall(bytes[] calls) returns (bytes[])',
 ])
+
+const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)'])
 
 const TRANSFER_BITS = (1n << 28n) | ((1n << 28n) << 128n)
 
 export const registrarAbi = parseAbi([
-  'function parentNodeFor(address parentRegistry, uint256 parentLabelhash) view returns (bytes32)',
+  'function parentNameFor(address parentRegistry, uint256 parentLabelhash) view returns (bytes)',
   'function registerChild(address targetRegistry, address parentRegistry, string parentLabel, string label, address nameOwner, address resolver, uint64 budget, uint64 expiry) returns (uint256)',
+  'error NotOwner()',
+  'error NotMinter()',
+  'error WrongRegistry(address expected, address given)',
   'error ParentNotBound()',
   'error ParentExpired()',
   'error ParentResolverUnset()',
@@ -74,13 +80,37 @@ const EV = {
   ),
 }
 
-export const RECORD_KEYS = ['budget', 'allowedServices', 'ratePerMinute', 'maxPerCall'] as const
+export const RECORD_KEYS = [
+  'budget',
+  'maxPerCall',
+  'ratePerMinute',
+  'allowedServices',
+  'allowedAssets',
+  'swapBudget',
+  'swapMaxPerCall',
+  'quarantined',
+  'quarantineAllows',
+  'quarantineMaxPerCall',
+  'quarantineSwapMaxPerCall',
+  'signer',
+] as const
+
+export type RecordKey = (typeof RECORD_KEYS)[number]
 
 export interface MandateRecords {
   budget: bigint
   maxPerCall: bigint
   ratePerMinute: bigint
   allowedServices: string[]
+  allowedAssets: string[]
+  swapBudget?: bigint
+  swapMaxPerCall?: bigint
+  quarantined?: string
+  quarantineAllows: string[]
+  quarantineMaxPerCall: bigint
+  quarantineSwapMaxPerCall?: bigint
+  signer?: string
+  raw: Partial<Record<RecordKey, string>>
 }
 
 export type NodeStatus = 'active' | 'expired' | 'revoked'
@@ -113,7 +143,6 @@ export interface EnsNode {
   recordsError?: string
   mintBudget?: bigint
   mintSource: 'registrar' | 'direct'
-  aliasTo?: string
   locked?: boolean
   transferable?: boolean
   bound: boolean
@@ -126,17 +155,27 @@ export interface EnsSnapshot {
   nodes: EnsNode[]
   events: TreeEvent[]
   latestBlock: bigint
+  scanErrors: string[]
+}
+
+export interface LoadOptions {
+  fresh?: boolean
+  throughBlock?: bigint
 }
 
 const lc = (a: string) => a.toLowerCase()
 const addr = (a: string) => getAddress(lc(a))
+const isZero = (a?: string) => !a || /^0x0*$/.test(a)
 
 export function labelhashOf(label: string): bigint {
   return BigInt(keccak256(toBytes(label)))
 }
 
-function dnsEncode(name: string): Hash {
-  const parts = name.split('.').map((l) => toBytes(l))
+export function dnsEncode(name: string): Hex {
+  const parts = name
+    .split('.')
+    .filter(Boolean)
+    .map((l) => toBytes(l))
   const out = new Uint8Array(parts.reduce((n, p) => n + 1 + p.length, 0) + 1)
   let o = 0
   for (const p of parts) {
@@ -148,17 +187,23 @@ function dnsEncode(name: string): Hash {
   return bytesToHex(out)
 }
 
-function dnsDecode(data: string): string {
-  if (!data || data === '0x') return ''
-  const bytes = toBytes(data as Hash)
-  const labels: string[] = []
-  let i = 0
-  while (i < bytes.length && bytes[i] !== 0) {
-    const len = bytes[i++]
-    labels.push(new TextDecoder().decode(bytes.slice(i, i + len)))
-    i += len
+export function textCall(key: string): Hex {
+  return encodeFunctionData({ abi: textAbi, functionName: 'text', args: [zeroHash, key] })
+}
+
+export function decodeText(ret: Hex | undefined): string {
+  if (!ret || ret.length < 2 + 128) return ''
+  try {
+    const [value] = decodeAbiParameters([{ type: 'string' }], ret)
+    return value
+  } catch {
+    return ''
   }
-  return labels.join('.')
+}
+
+export function quarantineReason(raw: string | undefined): string | undefined {
+  const value = (raw ?? '').trim()
+  return value === '' || value === '0' ? undefined : value
 }
 
 const tokenKey = (id: bigint) => (id >> 32n).toString(16)
@@ -175,18 +220,40 @@ async function timestampsFor(blocks: bigint[]): Promise<void> {
   )
 }
 
-const LOG_RPCS = [...new Set([config.sepoliaRpcUrl, ...config.rpcFallbacks])]
+const LOG_RPCS = [...new Set([config.ensRpcUrl, ...config.rpcFallbacks].filter(Boolean))]
 const logClients = LOG_RPCS.map((url) => createPublicClient({ chain: ensChain, transport: http(url, { batch: true }) }))
 let logClient = 0
 
-async function logsFor(addresses: Address[], toBlock: bigint): Promise<Log[]> {
+async function logsFrom(index: number, addresses: Address[], toBlock: bigint): Promise<Log[]> {
   const WINDOW = config.ensLogWindow
   const out: Log[] = []
   for (let from = config.fromBlock; from <= toBlock; from += WINDOW + 1n) {
     const to = from + WINDOW > toBlock ? toBlock : from + WINDOW
-    out.push(...(await logClients[logClient].getLogs({ address: addresses, fromBlock: from, toBlock: to })))
+    out.push(...(await logClients[index].getLogs({ address: addresses, fromBlock: from, toBlock: to })))
   }
   return out
+}
+
+async function logsFor(addresses: Address[], toBlock: bigint, requireSome: boolean): Promise<Log[]> {
+  let lastError: unknown
+  for (let tried = 0; tried < logClients.length; tried++) {
+    const index = (logClient + tried) % logClients.length
+    try {
+      const logs = await logsFrom(index, addresses, toBlock)
+      if (requireSome && logs.length === 0 && tried < logClients.length - 1) continue
+      logClient = index
+      return logs
+    } catch (error) {
+      lastError = error
+    }
+  }
+  if (lastError) throw lastError
+  return []
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error) return (error as Error & { shortMessage?: string }).shortMessage ?? error.message
+  return String(error)
 }
 
 type TreeEventAbi = (typeof EV)[keyof typeof EV]
@@ -219,13 +286,52 @@ interface LabelEntry {
   subregistry?: Address
 }
 
-export async function loadTree(): Promise<EnsSnapshot> {
-  const latestBlock = (await client.getBlockNumber()) - 3n
+const int = (v: string | undefined) => {
+  const t = (v ?? '').trim()
+  return /^\d+$/.test(t) ? BigInt(t) : undefined
+}
+
+const csv = (v: string | undefined) =>
+  (v ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+function parseRecords(raw: Partial<Record<RecordKey, string>>, failed: Set<RecordKey>): MandateRecords | string {
+  const budget = int(raw.budget)
+  if (budget === undefined) return failed.has('budget') ? 'Budget record unreadable' : 'Budget record missing or malformed'
+  const signer = (raw.signer ?? '').trim()
+  return {
+    budget,
+    maxPerCall: int(raw.maxPerCall) ?? budget,
+    ratePerMinute: int(raw.ratePerMinute) ?? 0n,
+    allowedServices: csv(raw.allowedServices),
+    allowedAssets: csv(raw.allowedAssets),
+    swapBudget: int(raw.swapBudget),
+    swapMaxPerCall: int(raw.swapMaxPerCall),
+    quarantined: failed.has('quarantined') ? 'quarantine record unreadable' : quarantineReason(raw.quarantined),
+    quarantineAllows: csv(raw.quarantineAllows),
+    quarantineMaxPerCall: int(raw.quarantineMaxPerCall) ?? 0n,
+    quarantineSwapMaxPerCall: int(raw.quarantineSwapMaxPerCall),
+    signer: signer || undefined,
+    raw,
+  }
+}
+
+export async function loadTree(options: LoadOptions = {}): Promise<EnsSnapshot> {
+  if (!config.treeConfigured) {
+    throw new Error(
+      `No mandate tree is configured. Set VITE_ENS_TOP_REGISTRY (and VITE_ENS_REGISTRAR, VITE_ENS_FROM_BLOCK) to the addresses DeployQuarantine printed on ${config.ensNetworkLabel}.`,
+    )
+  }
+  const head = await client.getBlockNumber({ cacheTime: options.fresh ? 0 : undefined })
+  let latestBlock = options.fresh ? head : head - 3n
+  if (options.throughBlock !== undefined && options.throughBlock > latestBlock) latestBlock = options.throughBlock
   const top = addr(config.topRegistry)
-  const registrar = addr(config.registrar)
+  const registrar = config.registrar ? addr(config.registrar) : undefined
+  const scanErrors: string[] = []
 
   const entries = new Map<string, LabelEntry>()
-  const byRegistry = new Map<string, LabelEntry[]>()
   const parentOfRegistry = new Map<string, { registry: Address; tokenKey: string }>()
   const treeEvents: TreeEvent[] = []
   const pendingEvents: Array<{ kind: TreeEvent['kind']; registry: Address; key: string; log: Log; extra?: Partial<TreeEvent> }> = []
@@ -234,14 +340,23 @@ export async function loadTree(): Promise<EnsSnapshot> {
   let frontier: Address[] = [top]
   for (let depth = 0; frontier.length > 0 && depth < 8; depth++) {
     frontier.forEach((r) => seen.add(lc(r)))
-    let logs = await logsFor(frontier, latestBlock).catch(() => [] as Log[])
-    for (let tried = 1; depth === 0 && logs.length === 0 && tried < logClients.length; tried++) {
-      logClient = (logClient + 1) % logClients.length
-      logs = await logsFor(frontier, latestBlock).catch(() => [] as Log[])
+    let logs: Log[]
+    try {
+      logs = await logsFor(frontier, latestBlock, depth === 0)
+    } catch (error) {
+      if (depth === 0) {
+        throw new Error(
+          `No ${config.ensNetworkLabel} RPC returned events for the top registry ${config.topRegistry} (tried ${LOG_RPCS.map((u) => new URL(u).host).join(', ')}): ${describeError(error)}`,
+        )
+      }
+      scanErrors.push(
+        `Couldn't read events for ${frontier.length} registr${frontier.length === 1 ? 'y' : 'ies'} at depth ${depth}, so agents under them are missing: ${describeError(error)}`,
+      )
+      break
     }
     if (depth === 0 && logs.length === 0) {
       throw new Error(
-        `No ${config.ensChainName} RPC returned events for the top registry ${config.topRegistry} (tried ${LOG_RPCS.map((u) => new URL(u).host).join(', ')}). The next refresh retries.`,
+        `No ${config.ensNetworkLabel} RPC returned events for the top registry ${config.topRegistry} since block ${config.fromBlock} (tried ${LOG_RPCS.map((u) => new URL(u).host).join(', ')}).`,
       )
     }
     const next: Address[] = []
@@ -270,10 +385,7 @@ export async function loadTree(): Promise<EnsSnapshot> {
         entry.lastActivation = log.blockNumber!
         entry.owner = a.owner
         entry.tokenId = a.tokenId
-        if (!existing) {
-          entries.set(key, entry)
-          byRegistry.set(regKey, [...(byRegistry.get(regKey) ?? []), entry])
-        }
+        if (!existing) entries.set(key, entry)
         pendingEvents.push({ kind: 'registered', registry, key, log })
       } else if (topic === TOPIC.labelUnregistered) {
         const a = decode<{ tokenId: bigint; sender: Address }>(log, EV.labelUnregistered)
@@ -286,10 +398,10 @@ export async function loadTree(): Promise<EnsSnapshot> {
       } else if (topic === TOPIC.resolverUpdated) {
         const a = decode<{ tokenId: bigint; resolver: Address }>(log, EV.resolverUpdated)
         const entry = a && entries.get(`${regKey}:${tokenKey(a.tokenId)}`)
-        if (entry && a.resolver !== '0x0000000000000000000000000000000000000000') entry.resolver = a.resolver
+        if (entry && !isZero(a.resolver)) entry.resolver = a.resolver
       } else if (topic === TOPIC.subregistryUpdated) {
         const a = decode<{ tokenId: bigint; subregistry: Address }>(log, EV.subregistryUpdated)
-        if (!a || /^0x0+$/.test(a.subregistry)) continue
+        if (!a || isZero(a.subregistry)) continue
         const sub = addr(a.subregistry)
         const entry = entries.get(`${regKey}:${tokenKey(a.tokenId)}`)
         if (entry) entry.subregistry = sub
@@ -301,17 +413,23 @@ export async function loadTree(): Promise<EnsSnapshot> {
   }
 
   const minted = new Map<string, { budget: bigint; resolver: Address; tx: Hash; block: bigint; logIndex: number }>()
-  for (const log of await logsFor([registrar], latestBlock)) {
-    if (log.topics[0] !== TOPIC.mandateRegistered) continue
-    const a = decode<{ targetRegistry: Address; label: string; resolver: Address; budget: bigint }>(log, EV.mandateRegistered)
-    if (!a) continue
-    minted.set(`${lc(a.targetRegistry)}:${a.label}`, {
-      budget: a.budget,
-      resolver: a.resolver,
-      tx: log.transactionHash!,
-      block: log.blockNumber!,
-      logIndex: log.logIndex!,
-    })
+  if (registrar) {
+    try {
+      for (const log of await logsFor([registrar], latestBlock, false)) {
+        if (log.topics[0] !== TOPIC.mandateRegistered) continue
+        const a = decode<{ targetRegistry: Address; label: string; resolver: Address; budget: bigint }>(log, EV.mandateRegistered)
+        if (!a) continue
+        minted.set(`${lc(a.targetRegistry)}:${a.label}`, {
+          budget: a.budget,
+          resolver: a.resolver,
+          tx: log.transactionHash!,
+          block: log.blockNumber!,
+          logIndex: log.logIndex!,
+        })
+      }
+    } catch (error) {
+      scanErrors.push(`Couldn't read the MandateRegistrar's events, so mint budgets and links are missing: ${describeError(error)}`)
+    }
   }
 
   const nameOf = new Map<LabelEntry, string>()
@@ -338,23 +456,40 @@ export async function loadTree(): Promise<EnsSnapshot> {
     if (p.kind === 'renewed' && p.log.blockNumber! > entry.lastActivation) entry.lastActivation = p.log.blockNumber!
   }
 
-  const stateCalls = reachable.flatMap((e) => [
-    { address: e.registry, abi: registryAbi, functionName: 'getExpiry', args: [e.labelhash] } as const,
-    { address: e.registry, abi: registryAbi, functionName: 'getResolver', args: [e.label] } as const,
-    { address: e.registry, abi: registryAbi, functionName: 'getSubregistry', args: [e.label] } as const,
-    { address: registrar, abi: registrarAbi, functionName: 'parentNodeFor', args: [e.registry, e.labelhash] } as const,
+  const [expiries, resolvers, subregistries, bindings] = await Promise.all([
+    client.multicall({
+      contracts: reachable.map((e) => ({ address: e.registry, abi: registryAbi, functionName: 'getExpiry', args: [e.labelhash] }) as const),
+      allowFailure: true,
+    }),
+    client.multicall({
+      contracts: reachable.map((e) => ({ address: e.registry, abi: registryAbi, functionName: 'getResolver', args: [e.label] }) as const),
+      allowFailure: true,
+    }),
+    client.multicall({
+      contracts: reachable.map((e) => ({ address: e.registry, abi: registryAbi, functionName: 'getSubregistry', args: [e.label] }) as const),
+      allowFailure: true,
+    }),
+    registrar
+      ? client.multicall({
+          contracts: reachable.map(
+            (e) => ({ address: registrar, abi: registrarAbi, functionName: 'parentNameFor', args: [e.registry, e.labelhash] }) as const,
+          ),
+          allowFailure: true,
+        })
+      : Promise.resolve(reachable.map(() => ({ status: 'failure' as const, error: new Error('no registrar') }))),
   ])
-  const state = await client.multicall({ contracts: stateCalls, allowFailure: true })
 
   const now = Date.now()
   const nodes: EnsNode[] = reachable.map((entry, i) => {
-    const [expiryR, resolverR, subR, boundR] = state.slice(i * 4, i * 4 + 4)
+    const expiryR = expiries[i]
+    const resolverR = resolvers[i]
+    const subR = subregistries[i]
+    const boundR = bindings[i]
     const name = fullName(entry)
-    const expiry = expiryR.status === 'success' ? Number(expiryR.result as bigint) * 1000 : undefined
-    const liveResolver = resolverR.status === 'success' ? (resolverR.result as Address) : undefined
-    const liveSub = subR.status === 'success' ? (subR.result as Address) : undefined
+    const expiry = expiryR.status === 'success' ? Number(expiryR.result) * 1000 : undefined
+    const liveResolver = resolverR.status === 'success' ? resolverR.result : undefined
+    const liveSub = subR.status === 'success' ? subR.result : undefined
     const mint = minted.get(`${lc(entry.registry)}:${entry.label}`)
-    const isZero = (a?: string) => !a || /^0x0+$/.test(a)
     const resolver = !isZero(liveResolver) ? liveResolver : (entry.resolver ?? mint?.resolver)
     const revoked = entry.lastUnregister !== undefined && entry.lastUnregister >= entry.lastActivation
     const status: NodeStatus =
@@ -373,87 +508,57 @@ export async function loadTree(): Promise<EnsSnapshot> {
       status,
       mintBudget: mint?.budget,
       mintSource: mint ? 'registrar' : 'direct',
-      bound: boundR.status === 'success' && !/^0x0+$/.test(boundR.result as string),
+      bound: boundR.status === 'success' && typeof boundR.result === 'string' && boundR.result !== '0x',
       createdTx: mint?.tx ?? entry.createdTx,
       createdAt: undefined,
       revokedAt: undefined,
     }
   })
 
-  const aliased = nodes.filter((n) => n.resolver)
-  const aliasResults = await client.multicall({
-    contracts: aliased.map(
-      (n) =>
-        ({
-          address: n.resolver!,
-          abi: resolverAbi,
-          functionName: 'getAlias',
-          args: [dnsEncode(n.name)],
-        }) as const,
-    ),
-    allowFailure: true,
-  })
-  aliased.forEach((node, i) => {
-    const r = aliasResults[i]
-    if (r.status !== 'success') return
-    const target = dnsDecode(r.result as string)
-    if (target) node.aliasTo = target
-  })
-
-  const recordCalls = nodes.flatMap((n) =>
-    RECORD_KEYS.map(
-      (key) =>
-        ({
-          address: n.resolver ?? '0x0000000000000000000000000000000000000000',
-          abi: resolverAbi,
-          functionName: 'text',
-          args: [namehash(n.name), key],
-        }) as const,
-    ),
+  const recordCalls = nodes.flatMap((node) =>
+    node.resolver
+      ? RECORD_KEYS.map((key) => ({
+          node,
+          key,
+          call: {
+            address: node.resolver!,
+            abi: resolverAbi,
+            functionName: 'resolve',
+            args: [dnsEncode(node.name), textCall(key)],
+          } as const,
+        }))
+      : [],
   )
-  const records = await client.multicall({ contracts: recordCalls, allowFailure: true })
-  nodes.forEach((node, i) => {
+  const recordResults = await client.multicall({ contracts: recordCalls.map((c) => c.call), allowFailure: true })
+  const rawByNode = new Map<EnsNode, { raw: Partial<Record<RecordKey, string>>; failed: Set<RecordKey> }>()
+  recordCalls.forEach(({ node, key }, i) => {
+    const bucket = rawByNode.get(node) ?? { raw: {}, failed: new Set<RecordKey>() }
+    rawByNode.set(node, bucket)
+    const result = recordResults[i]
+    if (result.status === 'success') bucket.raw[key] = decodeText(result.result)
+    else bucket.failed.add(key)
+  })
+  for (const node of nodes) {
     if (!node.resolver) {
       node.recordsError = 'No resolver recorded for this name'
-      return
+      continue
     }
-    const [budget, services, rate, perCall] = records.slice(i * 4, i * 4 + 4).map((r) =>
-      r.status === 'success' ? (r.result as string) : '',
-    )
-    const int = (v: string) => (/^\d+$/.test(v) ? BigInt(v) : undefined)
-    const b = int(budget)
-    if (b === undefined) {
-      node.recordsError = 'Budget record missing or malformed'
-      return
-    }
-    node.records = {
-      budget: b,
-      maxPerCall: int(perCall) ?? b,
-      ratePerMinute: int(rate) ?? 0n,
-      allowedServices: services.split(',').map((s) => s.trim()).filter(Boolean),
-    }
-  })
-
-  const byName = new Map(nodes.map((n) => [n.name, n]))
-  for (const node of nodes) {
-    if (node.records || !node.aliasTo) continue
-    const target = byName.get(node.aliasTo)
-    if (target?.records) {
-      node.records = target.records
-      node.recordsError = undefined
-    }
+    const bucket = rawByNode.get(node) ?? { raw: {}, failed: new Set<RecordKey>() }
+    const parsed = parseRecords(bucket.raw, bucket.failed)
+    if (typeof parsed === 'string') node.recordsError = parsed
+    else node.records = parsed
   }
 
   const lockProbes = nodes.map(async (node) => {
     if (!node.resolver || !node.owner || !node.records) return
     try {
       await client.call({
-        account: node.owner!,
-        to: node.resolver!,
+        account: node.owner,
+        to: node.resolver,
         data: encodeFunctionData({
           abi: resolverAbi,
           functionName: 'setText',
-          args: [namehash(node.name), 'budget', node.records.budget.toString()],
+          args: [dnsEncode(node.name), 'budget', node.records.budget.toString()],
         }),
       })
       node.locked = false
@@ -461,28 +566,21 @@ export async function loadTree(): Promise<EnsSnapshot> {
       node.locked = true
     }
   })
-  const roleCalls = nodes.flatMap((n, i) => {
-    const entry = reachable[i]
-    return n.owner && entry
-      ? [
-          {
-            address: n.registry,
-            abi: registryAbi,
-            functionName: 'roles',
-            args: [entry.tokenId, n.owner],
-          } as const,
-        ]
-      : []
-  })
+  const owned = nodes
+    .map((node, i) => ({ node, entry: reachable[i] }))
+    .filter((x): x is { node: EnsNode & { owner: Address }; entry: LabelEntry } => Boolean(x.node.owner && x.entry))
   const [roleResults] = await Promise.all([
-    client.multicall({ contracts: roleCalls, allowFailure: true }),
+    client.multicall({
+      contracts: owned.map(
+        ({ node, entry }) => ({ address: node.registry, abi: registryAbi, functionName: 'roles', args: [entry.tokenId, node.owner] }) as const,
+      ),
+      allowFailure: true,
+    }),
     Promise.all(lockProbes),
   ])
-  let roleCursor = 0
-  nodes.forEach((node, i) => {
-    if (!node.owner || !reachable[i]) return
-    const r = roleResults[roleCursor++]
-    if (r.status === 'success') node.transferable = ((r.result as bigint) & TRANSFER_BITS) !== 0n
+  owned.forEach(({ node }, i) => {
+    const r = roleResults[i]
+    if (r.status === 'success') node.transferable = (r.result & TRANSFER_BITS) !== 0n
   })
 
   const nameByKey = new Map<string, string>()
@@ -517,7 +615,11 @@ export async function loadTree(): Promise<EnsSnapshot> {
     }
   }
 
-  await timestampsFor(treeEvents.map((e) => e.block))
+  try {
+    await timestampsFor(treeEvents.map((e) => e.block))
+  } catch (error) {
+    scanErrors.push(`Couldn't read block times, so some tree events show the current time: ${describeError(error)}`)
+  }
   for (const e of treeEvents) e.timestamp = blockTimes.get(e.block)
   for (const node of nodes) {
     const created = treeEvents.find((e) => e.name === node.name && (e.kind === 'minted' || e.kind === 'registered'))
@@ -528,5 +630,5 @@ export async function loadTree(): Promise<EnsSnapshot> {
   }
 
   treeEvents.sort((a, b) => (a.block === b.block ? a.logIndex - b.logIndex : Number(a.block - b.block)))
-  return { nodes, events: treeEvents, latestBlock }
+  return { nodes, events: treeEvents, latestBlock, scanErrors }
 }

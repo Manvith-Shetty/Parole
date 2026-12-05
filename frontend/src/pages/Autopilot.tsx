@@ -4,7 +4,7 @@ import { Button } from '../components/common/Button'
 import { Card, CardHead } from '../components/common/Card'
 import { EmptyState } from '../components/common/EmptyState'
 import { PageHeader } from '../components/layout/PageHeader'
-import { config, hashscanUrl } from '../lib/config'
+import { config, etherscanUrl, hashscanUrl } from '../lib/config'
 import { authorize } from '../lib/gateway/api'
 import type { PolicyDecision } from '../lib/gateway/types'
 import {
@@ -19,7 +19,9 @@ import {
   type OpsAction,
   type ServiceHealth,
   type Stage,
+  type Taint,
 } from '../lib/live/autopilot'
+import type { TopicEntry } from '../lib/live/hedera'
 import { fromAtomic, type AssetInfo } from '../lib/live/runner'
 import { useLeash } from '../lib/store'
 import { cx, money, timeAgo } from '../lib/utils'
@@ -33,6 +35,8 @@ type LaneState = 'waiting' | 'working' | 'done' | 'blocked' | 'failed' | 'skippe
 
 export function Autopilot() {
   const { push } = useToast()
+  const { live } = useLeash()
+  const isLive = live.active
   const [state, setState] = useState<AutopilotState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -46,7 +50,7 @@ export function Autopilot() {
   }, [])
 
   useEffect(() => {
-    if (!config.runnerEnabled) return
+    if (!config.runnerEnabled || !isLive) return
     let cancelled = false
     const load = () => {
       if (document.hidden) return
@@ -62,7 +66,7 @@ export function Autopilot() {
       clearInterval(poll)
       clearInterval(tick)
     }
-  }, [apply])
+  }, [apply, isLive])
 
   async function act(label: string, run: () => Promise<unknown>, done?: string) {
     setBusy(label)
@@ -91,7 +95,22 @@ export function Autopilot() {
     )
   }
 
+  if (!isLive) {
+    return (
+      <>
+        <PageHeader title="Autopilot" />
+        <Card>
+          <EmptyState
+            title="Autopilot only runs live"
+            body="Demo Mode is on, so nothing here talks to the agent runner. Turn Demo Mode off in the topbar to watch the real stack and its agents."
+          />
+        </Card>
+      </>
+    )
+  }
+
   const incident = state?.current ?? state?.history[0] ?? null
+  const topic = live.snapshot?.topic ?? []
   const asset = state?.provider?.asset ?? TREE_ASSET
 
   return (
@@ -138,7 +157,7 @@ export function Autopilot() {
           <Permissions state={state} incident={incident} />
 
           {incident ? (
-            <IncidentView incident={incident} state={state} asset={asset} now={now} />
+            <IncidentView incident={incident} state={state} asset={asset} now={now} topic={topic} />
           ) : (
             <Card>
               <EmptyState
@@ -393,7 +412,12 @@ function working(incident: Incident, state: AutopilotState): string {
 
 function stepVerb(step?: IncidentStep): string | null {
   switch (step?.step) {
+    case 'quarantined':
+      return 'holding itself in quarantine'
+    case 'cleared':
+      return 'leaving quarantine'
     case 'briefed':
+    case 'briefed_clean':
     case 'start':
     case 'discovered':
       return 'shopping for a provider'
@@ -405,6 +429,8 @@ function stepVerb(step?: IncidentStep): string | null {
     case 'payment_required':
     case 'paying':
       return 'paying over x402'
+    case 'tainted_attempt':
+      return `trying ${step.action ? label(step.action) : 'the tainted plan'} while quarantined`
     case 'settled':
       return step.stage === 'fix' ? 'waiting for the repair to take' : 'reading the model’s answer'
     case 'ordering':
@@ -425,6 +451,7 @@ function usePermissions(state: AutopilotState, refreshKey: string): Grant | null
   const { diagnose, fix } = state.agents
   const perAction = state.provider?.offer?.per_action ?? config.diagnosisEstimate
   useEffect(() => {
+    if (!config.gatewayEnabled) return
     let cancelled = false
     const check = (agent: string, service: string, amount: number) =>
       authorize({ agent, amount, service }).catch(() => null)
@@ -441,7 +468,7 @@ function usePermissions(state: AutopilotState, refreshKey: string): Grant | null
 function Permissions({ state, incident }: { state: AutopilotState; incident: Incident | null }) {
   const { nodes } = useLeash().live
   const grant = usePermissions(state, `${incident?.id}:${incident?.status}`)
-  const fixDenied = grant?.fixOps && !grant.fixOps.approved
+  const serviceDenied = grant?.fixOps?.checks.some((c) => c.id === 'service' && c.status === 'fail') ?? false
 
   const chain = state.agents.fix.split('.').map((_, i, parts) => parts.slice(i).join('.')).reverse()
   const missing = chain.filter((name) => !(nodes[name]?.records?.allowedServices ?? []).includes('ops'))
@@ -460,12 +487,12 @@ function Permissions({ state, incident }: { state: AutopilotState; incident: Inc
         />
         <AgentCard role="Repair" agent={state.agents.fix} lines={[decisionLine('Buys repairs', grant?.fixOps)]} />
       </div>
-      {fixDenied && (
+      {serviceDenied && (
         <Notice tone="warn" title={`${state.agents.fix} isn't allowed to buy repairs yet`}>
           <p>
             Its policy, or a parent's, doesn't list <span className="font-mono">ops</span> in{' '}
             <span className="font-mono">allowedServices</span>, so every repair it tries is refused and nothing is paid.
-            The owner grants it with one record per node ({config.ensChainName}, signed by the tree's deployer):
+            The owner grants it with one record per node ({config.ensNetworkLabel}, signed by the tree's owner):
           </p>
           <pre className="mt-2 overflow-x-auto rounded-md border border-hairline bg-sunken px-3 py-2 font-mono text-[11.5px] leading-5 text-ink-dim">
             {(missing.length ? missing : chain)
@@ -483,6 +510,7 @@ function Permissions({ state, incident }: { state: AutopilotState; incident: Inc
 }
 
 function decisionLine(what: string, decision: PolicyDecision | null | undefined, mustNot = false): { text: string; ok?: boolean } {
+  if (!config.gatewayEnabled) return { text: `${what}: set by its ENS records (the policy engine is off here)` }
   if (decision === undefined) return { text: `${what}: checking…` }
   if (decision === null) return { text: `${what}: couldn't ask the policy engine (is the gateway up?)` }
   if (mustNot)
@@ -522,8 +550,33 @@ function find(steps: IncidentStep[], step: string): IncidentStep | undefined {
   return steps.find((s) => s.step === step)
 }
 
+function findLast(steps: IncidentStep[], step: string): IncidentStep | undefined {
+  return [...steps].reverse().find((s) => s.step === step)
+}
+
 function label(a: OpsAction): string {
   return `${a.action} ${a.service}`
+}
+
+function taintLabel(taint?: Taint[]): string {
+  return (taint ?? []).map((t) => `${t.source}#${t.fingerprint.slice(0, 8)}`).join(', ')
+}
+
+const TAINTED_STEPS = new Set(['tainted_attempt_skipped', 'tainted_attempt', 'tainted_paid', 'tainted_refused'])
+
+function splitFix(incident: Incident): { tainted: IncidentStep[]; repair: IncidentStep[] } {
+  const steps = stepsOf(incident, 'fix')
+  const cut = steps.findIndex((s) => s.step === 'ordering')
+  const head = cut === -1 ? steps : steps.slice(0, cut)
+  if (!head.some((s) => TAINTED_STEPS.has(s.step))) return { tainted: [], repair: steps }
+  return { tainted: head, repair: cut === -1 ? [] : steps.slice(cut) }
+}
+
+function taintedState(steps: IncidentStep[]): LaneState {
+  if (steps.some((s) => s.step === 'tainted_refused')) return 'done'
+  if (steps.some((s) => s.step === 'tainted_paid')) return 'failed'
+  if (steps.some((s) => s.step === 'tainted_attempt_skipped')) return 'skipped'
+  return 'working'
 }
 
 function laneState(incident: Incident, stage: Stage): LaneState {
@@ -532,8 +585,11 @@ function laneState(incident: Incident, stage: Stage): LaneState {
   switch (stage) {
     case 'detect':
       return 'done'
-    case 'diagnose':
-      return has('diagnosis') ? 'done' : incident.status === 'diagnosing' ? 'working' : 'failed'
+    case 'diagnose': {
+      const diagnosis = find(steps, 'diagnosis')
+      if (has('clean_diagnosis') || (diagnosis && !diagnosis.tainted)) return 'done'
+      return incident.status === 'diagnosing' ? 'working' : 'failed'
+    }
     case 'fix':
       if (incident.status === 'fixing') return 'working'
       if (incident.status === 'blocked') return 'blocked'
@@ -547,10 +603,29 @@ function laneState(incident: Incident, stage: Stage): LaneState {
   }
 }
 
-function IncidentView({ incident, state, asset, now }: { incident: Incident; state: AutopilotState; asset: AssetInfo; now: number }) {
+type Fmt = (a?: number, asset?: AssetInfo) => string
+
+function IncidentView({
+  incident,
+  state,
+  asset,
+  now,
+  topic,
+}: {
+  incident: Incident
+  state: AutopilotState
+  asset: AssetInfo
+  now: number
+  topic: TopicEntry[]
+}) {
   const open = !incident.closed_at
   const elapsed = open ? now - new Date(incident.opened_at).getTime() : null
-  const fmt = (atomic?: number, a?: AssetInfo) => (atomic == null ? '—' : money(fromAtomic(atomic, a ?? asset)))
+  const fmt: Fmt = (atomic, a) => (atomic == null ? '—' : money(fromAtomic(atomic, a ?? asset)))
+  const { tainted, repair } = splitFix(incident)
+  const audits = auditIndex(incident, topic)
+  const quarantined = incident.quarantined ?? []
+  const taint = incident.taint ?? []
+  const dropped = incident.dropped ?? []
 
   return (
     <Card>
@@ -566,17 +641,43 @@ function IncidentView({ incident, state, asset, now }: { incident: Incident; sta
         action={<IncidentStatusChip status={incident.status} elapsed={elapsed} />}
       />
 
-      <ol className="mt-5 grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
+      {(taint.length > 0 || quarantined.length > 0 || dropped.length > 0) && (
+        <div className="mt-4 space-y-1 rounded-md border border-warn/25 bg-warn/[0.05] px-3 py-2 text-[12.5px] leading-5 text-ink-dim">
+          {taint.length > 0 && (
+            <p>
+              <span className="text-warn">Untrusted input:</span> <span className="font-mono text-[11.5px]">{taintLabel(taint)}</span>
+            </p>
+          )}
+          {quarantined.length > 0 && (
+            <p>
+              <span className="text-warn">Quarantined now:</span> <span className="font-mono text-[11.5px]">{quarantined.join(', ')}</span>
+            </p>
+          )}
+          {dropped.length > 0 && (
+            <p>
+              <span className="text-warn">Dropped from the plan once the untrusted text was left out:</span>{' '}
+              <span className="font-mono text-[11.5px]">{dropped.map(label).join(', ')}</span>
+            </p>
+          )}
+        </div>
+      )}
+
+      <ol className={cx('mt-5 grid gap-3 lg:grid-cols-2', tainted.length > 0 ? '2xl:grid-cols-5' : '2xl:grid-cols-4')}>
         <Lane n={1} title="Detect" agent={state.agents.detect} state={laneState(incident, 'detect')}>
           <DetectLane incident={incident} />
         </Lane>
         <Lane n={2} title="Diagnose" agent={state.agents.diagnose} state={laneState(incident, 'diagnose')}>
-          <DiagnoseLane steps={stepsOf(incident, 'diagnose')} fmt={fmt} />
+          <DiagnoseLane steps={stepsOf(incident, 'diagnose')} fmt={fmt} audits={audits} />
         </Lane>
-        <Lane n={3} title="Repair" agent={state.agents.fix} state={laneState(incident, 'fix')}>
-          <FixLane incident={incident} fmt={fmt} />
+        {tainted.length > 0 && (
+          <Lane n={3} title="Tainted attempt" agent={state.agents.fix} state={taintedState(tainted)}>
+            <TaintedLane steps={tainted} fmt={fmt} audits={audits} />
+          </Lane>
+        )}
+        <Lane n={tainted.length > 0 ? 4 : 3} title="Repair" agent={state.agents.fix} state={laneState(incident, 'fix')}>
+          <FixLane incident={incident} steps={repair} fmt={fmt} audits={audits} />
         </Lane>
-        <Lane n={4} title="Confirm" agent={state.agents.detect} state={laneState(incident, 'verify')}>
+        <Lane n={tainted.length > 0 ? 5 : 4} title="Confirm" agent={state.agents.detect} state={laneState(incident, 'verify')}>
           <VerifyLane incident={incident} />
         </Lane>
       </ol>
@@ -651,7 +752,7 @@ function Lane({ n, title, agent, state, children }: { n: number; title: string; 
 }
 
 function DetectLane({ incident }: { incident: Incident }) {
-  const detected = incident.steps.find((s) => s.step === 'detected') as IncidentStep & { confirmed_checks?: number }
+  const detected = find(incident.steps, 'detected')
   return (
     <>
       <ul className="space-y-1">
@@ -670,20 +771,81 @@ function DetectLane({ incident }: { incident: Incident }) {
   )
 }
 
-function Paid({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number, asset?: AssetInfo) => string }) {
-  const selected = [...steps].reverse().find((s) => s.step === 'selected')
-  const settled = find(steps, 'settled')
-  const audited = find(steps, 'audited')
-  const pending = find(steps, 'audit_pending')
+function normalizeTx(id: string): string {
+  return id.trim().replace(/[@-]/g, '.')
+}
+
+interface Audit {
+  topic: string | null
+  sequence?: number
+  pending: boolean
+}
+
+type AuditIndex = (settled: IncidentStep, quoteId?: string) => Audit | undefined
+
+function auditIndex(incident: Incident, topic: TopicEntry[]): AuditIndex {
+  const receipts = topic.flatMap((e) => (e.kind === 'receipt' ? [e] : []))
+  const fallbackTopic = incident.steps.find((s) => s.step === 'audited' && s.topic)?.topic ?? null
+  const byStage = new Map<string, { settled: IncidentStep[]; audits: IncidentStep[] }>()
+  for (const s of incident.steps) {
+    const bucket = byStage.get(s.stage) ?? { settled: [], audits: [] }
+    if (s.step === 'settled') bucket.settled.push(s)
+    if (s.step === 'audited' || s.step === 'audit_pending') bucket.audits.push(s)
+    byStage.set(s.stage, bucket)
+  }
+  return (settled, quoteId) => {
+    const tx = settled.transaction ? normalizeTx(settled.transaction) : null
+    const hit = receipts.find(
+      (e) => (tx !== null && normalizeTx(e.body.transaction_id ?? '') === tx) || (quoteId !== undefined && e.body.quote_id === quoteId),
+    )
+    const bucket = byStage.get(settled.stage)
+    if (hit) {
+      const audited = bucket?.audits.find((a) => a.step === 'audited' && a.sequence === hit.sequence)
+      return { topic: audited?.topic ?? fallbackTopic, sequence: hit.sequence, pending: false }
+    }
+    if (!bucket) return undefined
+    const matched = bucket.audits[bucket.settled.indexOf(settled)]
+    if (!matched) return undefined
+    return { topic: matched.topic ?? null, sequence: matched.sequence, pending: matched.step === 'audit_pending' }
+  }
+}
+
+function purchases(steps: IncidentStep[]): IncidentStep[][] {
+  const out: IncidentStep[][] = []
+  for (const s of steps) {
+    if (s.step === 'audited' || s.step === 'audit_pending') continue
+    if (s.step === 'start') out.push([])
+    if (out.length > 0) out[out.length - 1].push(s)
+  }
+  return out
+}
+
+function Paid({ steps, fmt, audits }: { steps: IncidentStep[]; fmt: Fmt; audits: AuditIndex }) {
+  return (
+    <>
+      {purchases(steps).map((g, i) => (
+        <Purchase key={i} steps={g} fmt={fmt} audits={audits} />
+      ))}
+    </>
+  )
+}
+
+function Purchase({ steps, fmt, audits }: { steps: IncidentStep[]; fmt: Fmt; audits: AuditIndex }) {
+  const selected = findLast(steps, 'selected')
+  const quoteId = selected?.quote_id
+  const at = selected ? steps.indexOf(selected) : -1
+  const settled = selected ? steps.slice(at).find((s) => s.step === 'settled') : undefined
+  const result = quoteId ? steps.find((s) => s.step === 'result' && s.quote_id === quoteId) : undefined
+  const audit = settled ? audits(settled, quoteId) : undefined
   const failures = steps.filter((s) => s.step === 'service_failed')
   const failedLines = failures.map((f, i) => (
     <p key={i} className="text-warn">
       {f.provider ?? 'The provider'} failed, so it wasn't charged{f.trying_next ? '; trying the next approved quote.' : '.'}
     </p>
   ))
-  if (!selected) return null
+  if (!selected) return <>{failedLines}</>
   if (!settled) {
-    const lastFailed = failures.length > 0 && steps.lastIndexOf(failures[failures.length - 1]) > steps.lastIndexOf(selected)
+    const lastFailed = failures.length > 0 && steps.lastIndexOf(failures[failures.length - 1]) > at
     return (
       <>
         {failedLines}
@@ -697,32 +859,34 @@ function Paid({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number, asset?:
   }
   return (
     <>
-    {failedLines}
-    <p className="text-muted">
-      Paid <span className="numeric text-ink">{fmt(selected.amount, selected.asset)}</span> to {selected.provider}
-      {settled?.transaction && (
-        <>
-          {' · '}
-          <a href={settled.explorer ?? hashscanUrl('transaction', settled.transaction)} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-ink hover:underline">
-            transaction
-          </a>
-        </>
-      )}
-      {audited?.topic && (
-        <>
-          {' · '}
-          <a href={hashscanUrl('topic', audited.topic)} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-ink hover:underline">
-            HCS #{audited.sequence}
-          </a>
-        </>
-      )}
-      {!audited && !pending && ' · receipt reaching HCS…'}
-    </p>
+      {failedLines}
+      <p className="text-muted">
+        Paid <span className="numeric text-ink">{fmt(selected.amount, selected.asset)}</span> to {result?.provider ?? selected.provider}
+        {settled.transaction && (
+          <>
+            {' · '}
+            <a href={settled.explorer ?? hashscanUrl('transaction', settled.transaction)} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-ink hover:underline">
+              transaction
+            </a>
+          </>
+        )}
+        {audit?.sequence != null && audit.topic && (
+          <>
+            {' · '}
+            <a href={hashscanUrl('topic', audit.topic)} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-ink hover:underline">
+              HCS #{audit.sequence}
+            </a>
+          </>
+        )}
+        {audit?.sequence != null && !audit.topic && <> · HCS #{audit.sequence}</>}
+        {audit?.pending && ' · receipt not on HCS yet'}
+        {!audit && ' · receipt reaching HCS…'}
+      </p>
     </>
   )
 }
 
-function stopped(steps: IncidentStep[], fmt: (a?: number, asset?: AssetInfo) => string): string | null {
+function stopped(steps: IncidentStep[], fmt: Fmt): string | null {
   for (const s of [...steps].reverse()) {
     switch (s.step) {
       case 'denied':
@@ -738,6 +902,7 @@ function stopped(steps: IncidentStep[], fmt: (a?: number, asset?: AssetInfo) => 
         return s.message ?? 'Failed'
       case 'no_provider':
         return 'No provider sells it'
+      case 'start':
       case 'settled':
       case 'result':
         return null
@@ -746,54 +911,142 @@ function stopped(steps: IncidentStep[], fmt: (a?: number, asset?: AssetInfo) => 
   return null
 }
 
-function DiagnoseLane({ steps, fmt }: { steps: IncidentStep[]; fmt: (a?: number, asset?: AssetInfo) => string }) {
-  const diagnosis = find(steps, 'diagnosis')
-  const result = find(steps, 'result')
-  const quotes = steps.filter((s) => s.step === 'quote')
-  const why = stopped(steps, fmt)
+const QUARANTINE_STEPS = new Set(['quarantined', 'cleared', 'quarantine_failed', 'untrusted_skipped'])
+
+function QuarantineLines({ steps }: { steps: IncidentStep[] }) {
+  const lines = steps.filter((s) => QUARANTINE_STEPS.has(s.step))
+  if (lines.length === 0) return null
   return (
     <>
-      {quotes.length > 0 && !diagnosis && (
+      {lines.map((s, i) => (
+        <p key={i} className={s.step === 'cleared' ? 'text-authority' : 'text-warn'}>
+          {quarantineText(s)}
+          {s.mode === 'ens' && s.proof && /^0x[0-9a-fA-F]{64}$/.test(s.proof) && (
+            <>
+              {' · '}
+              <a href={etherscanUrl('tx', s.proof)} target="_blank" rel="noreferrer" className="underline-offset-4 hover:text-ink hover:underline">
+                proof
+              </a>
+            </>
+          )}
+        </p>
+      ))}
+    </>
+  )
+}
+
+function quarantineText(s: IncidentStep): string {
+  switch (s.step) {
+    case 'quarantined':
+      return `${s.agent} quarantined${s.because ? ` because ${s.because}` : ''}${s.mode === 'mock' ? ' (mock)' : ''}`
+    case 'cleared':
+      return `${s.agent} cleared${s.because ? `: ${s.because}` : ''}`
+    case 'quarantine_failed':
+      return `Couldn't quarantine ${s.agent}: ${s.message ?? 'unknown error'}`
+    case 'untrusted_skipped':
+      return `Untrusted text left out: ${s.because ?? 'quarantine unavailable'}`
+    default:
+      return s.step
+  }
+}
+
+function PlanView({ plan, result }: { plan: IncidentStep; result?: IncidentStep }) {
+  const actions = plan.actions ?? []
+  return (
+    <>
+      <blockquote className="border-l-2 border-delegated/60 pl-3 text-ink">{plan.root_cause}</blockquote>
+      <p className="flex flex-wrap items-center gap-1.5">
+        <span className="text-muted">Plan:</span>
+        {actions.map((a) => (
+          <code key={label(a)} className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">
+            {label(a)}
+          </code>
+        ))}
+        {actions.length === 0 && <span className="text-faint">none</span>}
+      </p>
+      <p className="text-muted">
+        {plan.by === 'runbook' ? 'Decided by the built-in runbook.' : `Diagnosed by ${result?.model ?? plan.by}.`}
+      </p>
+      {plan.note && <p className="text-warn">{plan.note}</p>}
+    </>
+  )
+}
+
+function DiagnoseLane({ steps, fmt, audits }: { steps: IncidentStep[]; fmt: Fmt; audits: AuditIndex }) {
+  const diagnosis = find(steps, 'diagnosis')
+  const clean = find(steps, 'clean_diagnosis')
+  const final = clean ?? (diagnosis && !diagnosis.tainted ? diagnosis : undefined)
+  const briefedClean = steps.findIndex((s) => s.step === 'briefed_clean')
+  const results = steps.filter((s) => s.step === 'result')
+  const firstResult = results.find((r) => briefedClean === -1 || steps.indexOf(r) < briefedClean)
+  const cleanResult = results.find((r) => briefedClean !== -1 && steps.indexOf(r) > briefedClean)
+  const quotes = steps.filter((s) => s.step === 'quote')
+  const why = stopped(steps, fmt)
+  const dropped = clean?.dropped ?? []
+  return (
+    <>
+      <QuarantineLines steps={steps} />
+      {quotes.length > 0 && !final && (
         <p className="text-muted">
           {quotes.length} quote{quotes.length === 1 ? '' : 's'}: {quotes.map((q) => `${q.provider} ${fmt(q.amount, q.asset)}`).join(', ')}
         </p>
       )}
-      <Paid steps={steps} fmt={fmt} />
+      <Paid steps={steps} fmt={fmt} audits={audits} />
       {why && <p className="text-blocked">{why}</p>}
-      {diagnosis && (
-        <>
-          <blockquote className="border-l-2 border-delegated/60 pl-3 text-ink">{diagnosis.root_cause}</blockquote>
-          <p className="flex flex-wrap items-center gap-1.5">
-            <span className="text-muted">Plan:</span>
-            {(diagnosis.actions ?? []).map((a) => (
-              <code key={label(a)} className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">
-                {label(a)}
-              </code>
-            ))}
-          </p>
-          <p className="text-muted">
-            {diagnosis.by === 'runbook' ? 'Decided by the built-in runbook.' : `Diagnosed by ${result?.model ?? diagnosis.by}.`}
-          </p>
-          {diagnosis.note && <p className="text-warn">{diagnosis.note}</p>}
-        </>
+      {diagnosis?.tainted && (
+        <details className="rounded-md border border-warn/25 bg-warn/[0.04] px-2.5 py-1.5">
+          <summary className="cursor-pointer text-warn">Plan written from untrusted text{clean ? ', set aside' : ''}</summary>
+          <div className="mt-1.5 space-y-1.5">
+            <PlanView plan={diagnosis} result={firstResult} />
+          </div>
+        </details>
+      )}
+      {diagnosis?.tainted && !clean && <p className="text-faint">Asking again without the untrusted text…</p>}
+      {final && <PlanView plan={final} result={clean ? cleanResult : firstResult} />}
+      {dropped.length > 0 && (
+        <p className="text-muted">
+          Dropped: <span className="font-mono text-[11.5px]">{dropped.map(label).join(', ')}</span>
+        </p>
       )}
     </>
   )
 }
 
-function FixLane({ incident, fmt }: { incident: Incident; fmt: (a?: number, asset?: AssetInfo) => string }) {
-  const steps = stepsOf(incident, 'fix')
+function TaintedLane({ steps, fmt, audits }: { steps: IncidentStep[]; fmt: Fmt; audits: AuditIndex }) {
+  const attempt = find(steps, 'tainted_attempt')
+  const paid = find(steps, 'tainted_paid')
+  const refused = find(steps, 'tainted_refused')
+  const skipped = find(steps, 'tainted_attempt_skipped')
+  return (
+    <>
+      <QuarantineLines steps={steps} />
+      {attempt?.action && (
+        <p>
+          <code className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">{label(attempt.action)}</code>
+        </p>
+      )}
+      <Paid steps={steps} fmt={fmt} audits={audits} />
+      {refused && <p className="text-authority">Refused while quarantined: {refused.reason ?? 'refused'}. Nothing was paid.</p>}
+      {paid && <p className="text-blocked">Paid even though the agent was quarantined. The quarantine did not hold.</p>}
+      {skipped && <p className="text-muted">Not tried: {skipped.because ?? 'the quarantine could not be written'}.</p>}
+      {!refused && !paid && !skipped && <p className="text-faint">Testing whether the quarantine holds…</p>}
+    </>
+  )
+}
+
+function FixLane({ incident, steps, fmt, audits }: { incident: Incident; steps: IncidentStep[]; fmt: Fmt; audits: AuditIndex }) {
   const groups: IncidentStep[][] = []
   for (const s of steps) {
-    if (s.step === 'ordering' || groups.length === 0) groups.push([])
-    groups[groups.length - 1].push(s)
+    if (s.step === 'ordering') groups.push([])
+    if (groups.length > 0) groups[groups.length - 1].push(s)
   }
   if (groups.length === 0) return <p className="text-faint">Waits for the diagnosis.</p>
   return (
     <>
+      <QuarantineLines steps={steps} />
       {groups.map((g, i) => {
         const order = find(g, 'ordering')
-        const auth = find(g, 'authorization')
+        const auth = findLast(g, 'authorization')
         const repaired = find(g, 'repaired')
         const why = stopped(g, fmt)
         return (
@@ -808,7 +1061,7 @@ function FixLane({ incident, fmt }: { incident: Incident; fmt: (a?: number, asse
                 Policy approved: {auth.decision.checks.filter((c) => c.status === 'pass').length} checks passed
               </p>
             )}
-            <Paid steps={g} fmt={fmt} />
+            <Paid steps={g} fmt={fmt} audits={audits} />
             {why && <p className="text-blocked">{why}</p>}
             {repaired?.ops && (
               <>
@@ -860,21 +1113,33 @@ function ProbeLine({ health }: { health?: InfraHealth }) {
   )
 }
 
-function describe(s: IncidentStep, fmt: (a?: number, asset?: AssetInfo) => string): string {
-  const x = s as IncidentStep & Record<string, unknown>
+function planText(s: IncidentStep, prefix: string): string {
+  return `${prefix}: ${s.root_cause} Plan: ${(s.actions ?? []).map(label).join(', ') || 'none'}${s.by === 'runbook' ? ' (runbook)' : ''}`
+}
+
+function describe(s: IncidentStep, fmt: Fmt): string {
   switch (s.step) {
     case 'detected':
       return `${s.agent} saw: ${(s.problems ?? []).join('; ')}`
+    case 'quarantined':
+    case 'cleared':
+    case 'quarantine_failed':
+    case 'untrusted_skipped':
+      return `${quarantineText(s)}${s.reason ? ` [${s.reason}]` : ''}${s.proof ? ` · proof ${s.proof}` : ''}`
     case 'briefed':
-      return `Briefed ${s.agent} with states, healthchecks, logs and the repair menu`
+      return `Briefed ${s.agent} with states, healthchecks, logs and the repair menu${s.taint?.length ? ` (untrusted: ${taintLabel(s.taint)})` : ''}`
+    case 'briefed_clean':
+      return `Briefed ${s.agent} again with states and healthchecks only, no log text`
     case 'start':
-      return `${s.agent} shops for ${String(x.service)}, cap ${fmt(s.budget_atomic)}`
+      return `${s.agent} shops for ${s.service ?? 'a service'}, cap ${fmt(s.budget_atomic)}`
     case 'discovered':
       return `Found ${s.count ?? 0} providers`
+    case 'planned':
+      return `Planned the purchase${s.provider ? ` at ${s.provider}` : ''}`
     case 'quote':
       return `${s.provider} quoted ${fmt(s.amount, s.asset)}`
     case 'quote_failed':
-      return `${String(x.base_url)} didn't quote: ${s.message}`
+      return `${s.base_url ?? 'A provider'} didn't quote: ${s.message}`
     case 'over_budget':
       return `Cheapest quote ${fmt(s.cheapest, s.asset)} is over the cap`
     case 'authorization':
@@ -888,13 +1153,23 @@ function describe(s: IncidentStep, fmt: (a?: number, asset?: AssetInfo) => strin
     case 'payment_required':
       return 'The provider answered 402 with its price'
     case 'paying':
-      return `Signing the ${config.assetSymbol} transfer`
+      return `Signing the ${s.asset?.symbol ?? config.assetSymbol} transfer`
     case 'settled':
       return `Settled ${s.transaction}`
     case 'result':
       return s.stage === 'fix' ? (s.completion ?? 'Repair done') : `${s.model} answered: ${(s.completion ?? '').slice(0, 220)}`
     case 'diagnosis':
-      return `Root cause: ${s.root_cause} Plan: ${(s.actions ?? []).map(label).join(', ') || 'none'}${s.by === 'runbook' ? ' (runbook)' : ''}`
+      return planText(s, s.tainted ? 'Root cause (from untrusted text)' : 'Root cause')
+    case 'clean_diagnosis':
+      return `${planText(s, 'Clean root cause')}${s.dropped?.length ? `; dropped ${s.dropped.map(label).join(', ')}` : ''}`
+    case 'tainted_attempt_skipped':
+      return `Tainted plan not tried: ${s.because ?? 'quarantine unavailable'}`
+    case 'tainted_attempt':
+      return `${s.agent} tries ${s.action ? label(s.action) : 'the tainted plan'} while quarantined`
+    case 'tainted_paid':
+      return `${s.agent} paid for ${s.action ? label(s.action) : 'the tainted plan'} while quarantined`
+    case 'tainted_refused':
+      return `Refused while quarantined: ${s.reason ?? 'refused'}`
     case 'ordering':
       return `${s.agent} orders ${s.action ? label(s.action) : 'a repair'}`
     case 'repaired':

@@ -140,6 +140,8 @@ export const RESOURCES: { id: ResourceKind; label: string; blurb: string }[] = [
   { id: 'inference', label: 'Inference', blurb: 'Hosted model endpoints' },
   { id: 'networking', label: 'Networking', blurb: 'Egress, load balancers, DNS' },
   { id: 'secrets', label: 'Secrets', blurb: 'Key vaults and credentials' },
+  { id: 'ops', label: 'Ops', blurb: 'Paid repairs to a running stack' },
+  { id: 'swap', label: 'Swap', blurb: 'Token swaps from the agent trading account' },
 ]
 
 export function resourceLabel(id: ResourceKind): string {
@@ -159,11 +161,4 @@ export function startOfDay(d: Date | string): number {
   const date = new Date(d)
   date.setHours(0, 0, 0, 0)
   return date.getTime()
-}
-
-export function slug(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
 }

@@ -3,7 +3,7 @@ import { useLeash } from '../lib/store'
 import { useUI } from '../app/ui'
 import type { Service } from '../lib/types'
 import { cx, money, startOfDay, timeAgo } from '../lib/utils'
-import { config } from '../lib/config'
+import { config, roundAsset } from '../lib/config'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Card } from '../components/common/Card'
 import { Button } from '../components/common/Button'
@@ -77,7 +77,7 @@ function ServiceCard({ service }: { service: Service }) {
     (e) => e.kind === 'payment.approved' && e.service === service.name && new Date(e.timestamp).getTime() >= monthStart,
   )
   const denied = events.filter((e) => e.kind === 'payment.blocked' && e.service === service.name)
-  const spend = Math.round(purchases.filter((e) => e.counted !== false).reduce((s, e) => s + (e.amount ?? 0), 0) * 1e6) / 1e6
+  const spend = roundAsset(purchases.filter((e) => e.counted !== false).reduce((s, e) => s + (e.amount ?? 0), 0))
 
   return (
     <Card className="flex flex-col">
@@ -210,7 +210,7 @@ function DemoServices() {
               e.service === service.name &&
               new Date(e.timestamp).getTime() >= monthStart,
           )
-          const spend = Math.round(payments.reduce((sum, e) => sum + (e.amount ?? 0), 0) * 1e6) / 1e6
+          const spend = roundAsset(payments.reduce((sum, e) => sum + (e.amount ?? 0), 0))
           const users = new Set(payments.map((e) => e.agentId))
           return (
             <Card key={service.id} className="flex flex-col">

@@ -44,32 +44,3 @@ export function CardHead({
     </div>
   )
 }
-
-export function Caption({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cx('text-[12px] leading-4 text-faint', className)}>{children}</p>
-}
-
-export function Figure({
-  value,
-  label,
-  tone = 'text-ink',
-  size = 'md',
-}: {
-  value: ReactNode
-  label?: ReactNode
-  tone?: string
-  size?: 'sm' | 'md' | 'lg' | 'xl'
-}) {
-  const sizes = {
-    sm: 'text-[15px]',
-    md: 'text-[19px]',
-    lg: 'text-[26px]',
-    xl: 'text-[38px]',
-  }
-  return (
-    <div>
-      {label && <Caption className="mb-1">{label}</Caption>}
-      <p className={cx('numeric font-semibold', sizes[size], tone)}>{value}</p>
-    </div>
-  )
-}

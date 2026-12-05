@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../../app/toast'
-import { config, etherscanUrl } from '../../lib/config'
+import { config, etherscanUrl, NETWORK_LABEL } from '../../lib/config'
 import { explain } from '../../lib/live/wallet'
 import { useLeash } from '../../lib/store'
 import { cx } from '../../lib/utils'
@@ -85,7 +85,7 @@ export function Topbar({
                   live.errors.ens || live.errors.hcs ? 'bg-warn' : 'animate-pulse-dot bg-authority',
                 )}
               />
-              {config.hederaNetworkName} · {config.ensChainName}
+              {config.hederaNetworkName} · {config.ensNetworkLabel}
             </div>
             <WalletButton />
           </>
@@ -95,14 +95,14 @@ export function Topbar({
               label={
                 <>
                   <span className="animate-pulse-dot h-1.5 w-1.5 rounded-full bg-authority" />
-                  {testnet ? 'Hedera Testnet' : 'Hedera Mainnet'}
+                  {NETWORK_LABEL[network]}
                   <Chevron />
                 </>
               }
               className="hidden sm:inline-flex"
               items={[
-                { label: 'Hedera Testnet', active: testnet, onSelect: () => setNetwork('hedera-testnet') },
-                { label: 'Hedera Mainnet', active: !testnet, onSelect: () => setNetwork('hedera-mainnet') },
+                { label: NETWORK_LABEL['hedera-testnet'], active: testnet, onSelect: () => setNetwork('hedera-testnet') },
+                { label: NETWORK_LABEL['hedera-mainnet'], active: !testnet, onSelect: () => setNetwork('hedera-mainnet') },
               ]}
             />
             <div className="hidden h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)] md:flex">
@@ -129,7 +129,7 @@ function WalletButton() {
         href={etherscanUrl('address', live.account)}
         target="_blank"
         rel="noreferrer"
-        title={`Signs tree changes on ${config.ensChainName}`}
+        title={`Signs tree changes on ${config.ensNetworkLabel}`}
         className="wash press hidden h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)] md:inline-flex"
       >
         <span className="font-mono text-[11.5px]">
@@ -149,7 +149,7 @@ function WalletButton() {
           push({
             tone: 'info',
             title: 'No browser wallet found',
-            body: `Install MetaMask to revoke, renew or create agents on ${config.ensChainName}. Reading the tree needs no wallet.`,
+            body: `Install MetaMask to revoke, renew or create agents on ${config.ensNetworkLabel}. Reading the tree needs no wallet.`,
           })
           return
         }

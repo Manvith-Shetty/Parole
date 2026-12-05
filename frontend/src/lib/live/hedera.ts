@@ -1,11 +1,14 @@
 import { config } from '../config'
-import type { ComputeEvent, Receipt, Refusal, ServiceAnnouncement } from '../gateway/types'
+import type { ComputeEvent, QuarantineMessage, Receipt, Refusal, ServiceAnnouncement } from '../gateway/types'
+
+export const HBAR_DECIMALS = 8
 
 export type TopicEntry =
   | { kind: 'receipt'; sequence: number; consensusAt: string; body: Receipt }
   | { kind: 'refusal'; sequence: number; consensusAt: string; body: Refusal }
   | { kind: 'announce'; sequence: number; consensusAt: string; body: ServiceAnnouncement }
   | { kind: 'teardown'; sequence: number; consensusAt: string; body: ComputeEvent }
+  | { kind: 'quarantine'; sequence: number; consensusAt: string; body: QuarantineMessage }
 
 interface MirrorMessage {
   consensus_timestamp: string
@@ -24,7 +27,7 @@ function decodeBase64Json(base64: string): unknown {
   return JSON.parse(new TextDecoder().decode(bytes))
 }
 
-export function consensusToIso(timestamp: string): string {
+function consensusToIso(timestamp: string): string {
   const [seconds, nanos = '0'] = timestamp.split('.')
   return new Date(Number(seconds) * 1000 + Math.floor(Number(nanos.padEnd(9, '0')) / 1e6)).toISOString()
 }
@@ -41,7 +44,9 @@ export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEnt
       } catch {
         continue
       }
-      const kind = (body as { kind?: string })?.kind ?? ''
+      if (!body || typeof body !== 'object') continue
+      const raw = (body as { kind?: unknown }).kind
+      const kind = typeof raw === 'string' ? raw : ''
       const base = { sequence: m.sequence_number, consensusAt: consensusToIso(m.consensus_timestamp) }
       if (kind.startsWith('x402.') && kind.includes('settlement')) {
         out.push({ ...base, kind: 'receipt', body: body as Receipt })
@@ -51,6 +56,8 @@ export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEnt
         out.push({ ...base, kind: 'announce', body: body as ServiceAnnouncement })
       } else if (kind.startsWith('leash.compute.teardown')) {
         out.push({ ...base, kind: 'teardown', body: body as ComputeEvent })
+      } else if (kind.startsWith('leash.quarantine') && typeof (body as QuarantineMessage).agent === 'string') {
+        out.push({ ...base, kind: 'quarantine', body: body as QuarantineMessage })
       }
     }
     path = data.links?.next ?? null
@@ -78,7 +85,7 @@ export async function readAccount(id: string): Promise<PayerAccount> {
   const holding = tokens.tokens.find((t) => t.token_id === config.assetTokenId)
   return {
     id,
-    hbar: account.balance.balance / 1e8,
+    hbar: account.balance.balance / 10 ** HBAR_DECIMALS,
     token: holding ? holding.balance / 10 ** config.assetDecimals : undefined,
     associated: Boolean(holding),
     autoAssociates:

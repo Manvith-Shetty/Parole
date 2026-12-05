@@ -55,6 +55,8 @@ export function CommandMenu({
         },
       },
       { id: 'act-activity', group: 'Actions', label: 'View Activity', run: go('/activity') },
+      { id: 'act-trading', group: 'Actions', label: 'Run a trade', run: go('/trading') },
+      { id: 'act-autopilot', group: 'Actions', label: 'Open Autopilot', run: go('/autopilot') },
     ]
     if (onRunAgent) {
       list.splice(1, 0, {

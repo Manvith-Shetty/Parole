@@ -43,7 +43,7 @@ export interface ServiceAnnouncement {
 }
 
 export interface PolicyCheck {
-  id: 'active' | 'authority' | 'per_call' | 'service' | 'asset' | 'expiry'
+  id: 'active' | 'quarantine' | 'authority' | 'per_call' | 'rate' | 'service' | 'asset' | 'expiry'
   label: string
   status: 'pass' | 'fail' | 'skipped'
   node?: string
@@ -103,6 +103,17 @@ export interface ComputeEvent {
   at: string
 }
 
+export interface QuarantineMessage {
+  kind: string
+  agent: string
+  quarantined: boolean
+  reason: string | null
+  because?: string
+  mode?: 'ens' | 'mock' | (string & {})
+  proof?: string
+  at?: string
+}
+
 export interface Refusal {
   kind: string
   provider: string
@@ -112,35 +123,29 @@ export interface Refusal {
   asset: string
   network: string
   blocked_by: string
-  violation: 'unresolvable' | 'expired' | 'over_budget' | 'over_per_call_limit' | string
+  violation: Violation | (string & {})
   limit?: number
   reason: string
   refused_at: string
   service?: string
 }
 
-export interface SeedMandateRequest {
-  name: string
-  budget: number
-  allowed_services: string[]
-  rate_per_minute: number
-  max_per_call: number
-  expires_in_secs: number
-  parent: string | null
-}
+export type Violation =
+  | 'unresolvable'
+  | 'unavailable'
+  | 'expired'
+  | 'over_budget'
+  | 'insufficient_authority'
+  | 'over_per_call_limit'
+  | 'service_not_permitted'
+  | 'asset_not_permitted'
+  | 'quarantined'
+  | 'over_rate'
+  | 'not_signed'
 
-export interface RevokeMandateRequest {
-  name: string
-}
-
-export interface TrackedMandateNode {
-  name: string
-  parent: string | null
-  budgetHbar: number
-  maxPerCallHbar: number
-  ratePerMinuteHbar: number
-  allowedServices: string[]
-  seededAt: string
-  expiresAt: string
-  revoked: boolean
+export interface SpentReport {
+  asset: AssetInfo
+  total: Record<string, number>
+  last_minute: Record<string, number>
+  ledger_error: string | null
 }

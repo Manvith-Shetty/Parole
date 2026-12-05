@@ -17,6 +17,7 @@ import {
   formatDate,
   money,
   percent,
+  ratio,
   RESOURCES,
   startOfDay,
   STATUS_LABEL,
@@ -24,14 +25,14 @@ import {
 } from '../lib/utils'
 import { Button, ButtonLink } from '../components/common/Button'
 import { Card, CardHead } from '../components/common/Card'
-import { StatusBadge, TraitPills } from '../components/common/Badge'
+import { QuarantineBadge, StatusBadge, TraitPills } from '../components/common/Badge'
 import { AuthorityMeter, LimitBar, MeterLegend } from '../components/common/Meter'
 import { Tabs } from '../components/common/Tabs'
 import { EmptyState } from '../components/common/EmptyState'
 import { SpendingChart } from '../components/spending/SpendingChart'
 import { ActivityFeed } from '../components/activity/ActivityFeed'
 import { IconArrowLeft, IconPlus } from '../components/layout/icons'
-import { RevokeOrRestore } from '../components/agents/AgentActions'
+import { QuarantineToggle, RevokeOrRestore } from '../components/agents/AgentActions'
 import { config, etherscanUrl } from '../lib/config'
 
 type Tab = 'overview' | 'spending' | 'permissions' | 'children' | 'activity'
@@ -87,6 +88,7 @@ export function AgentDetail() {
           <h1 className="text-[26px] leading-tight font-semibold text-ink">{agent.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <StatusBadge status={status} />
+            <QuarantineBadge agent={agent} />
             {blocker && (
               <span className="text-[13px] text-muted">
                 Blocked because{' '}
@@ -102,9 +104,27 @@ export function AgentDetail() {
           {live.active && config.runnerEnabled && agent.parentId && (
             <Button onClick={() => ui.openRun(agent.id)}>Run agent</Button>
           )}
+          <QuarantineToggle agent={agent} status={status} />
           <RevokeOrRestore agent={agent} status={status} onRevoke={ui.openRevoke} />
         </div>
       </header>
+
+      {agent.mandate?.quarantined && (
+        <p className="copy mb-6 rounded-lg border border-warn/30 bg-warn/[0.06] px-4 py-3 text-[13px] text-ink-dim">
+          <span className="font-medium text-warn">
+            {agent.mandate.quarantinedBy && agent.mandate.quarantinedBy !== agent.id
+              ? `${agent.mandate.quarantinedBy} is quarantined. `
+              : 'Quarantined. '}
+          </span>
+          Reason: <span className="font-mono text-[12.5px]">{agent.mandate.quarantined}</span>. Until it is cleared, only{' '}
+          {agent.mandate.quarantineAllows.length ? agent.mandate.quarantineAllows.join(', ') : 'nothing'} is allowed, up to{' '}
+          {money(agent.mandate.quarantineMaxPerCall)} per payment
+          {agent.mandate.quarantineSwapMaxPerCall !== undefined
+            ? ` and ${money(agent.mandate.quarantineSwapMaxPerCall)} per swap`
+            : ''}
+          .
+        </p>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Card>
@@ -331,12 +351,24 @@ function LivePermissions({ agent }: { agent: Agent }) {
   const mandate = agent.mandate!
   const { hops, limit } = effectiveCeiling(index, agent.id)
 
+  const optionalMoney = (value?: number) => (value === undefined ? 'Not set' : money(value))
   const records: Array<[string, string, string?]> = [
     ['budget', money(agent.authority), 'Total authority; everything spent under this agent counts against it'],
     ['maxPerCall', money(mandate.maxPerCall), 'Largest single payment'],
+    ['ratePerMinute', mandate.ratePerMinute > 0 ? money(mandate.ratePerMinute) : 'No limit', 'Most it can pay in any minute'],
     ['allowedServices', mandate.allowedServices.join(', ') || '—', 'Anything else is denied'],
-    ['allowedAssets', config.assetSymbol, 'No record, so only the asset budgets are in'],
-    ['ratePerMinute', money(mandate.ratePerMinute), 'Recorded, not enforced yet'],
+    [
+      'allowedAssets',
+      mandate.allowedAssets.join(', ') || config.assetSymbol,
+      mandate.allowedAssets.length ? 'Payments and swaps in anything else are denied' : `No record, so only ${config.assetSymbol} is allowed`,
+    ],
+    ['swapBudget', optionalMoney(mandate.swapBudget), 'Total swap volume from its trading account'],
+    ['swapMaxPerCall', optionalMoney(mandate.swapMaxPerCall), 'Largest single swap'],
+    ['quarantined', mandate.quarantined ?? 'No', mandate.quarantinedBy && mandate.quarantinedBy !== agent.id ? `Inherited from ${mandate.quarantinedBy}` : 'Set by the watcher after untrusted input'],
+    ['quarantineAllows', mandate.quarantineAllows.join(', ') || '—', 'Still allowed while quarantined'],
+    ['quarantineMaxPerCall', money(mandate.quarantineMaxPerCall), 'Payment cap while quarantined'],
+    ['quarantineSwapMaxPerCall', optionalMoney(mandate.quarantineSwapMaxPerCall), 'Swap cap while quarantined'],
+    ['signer', mandate.signer ? `${mandate.signer.slice(0, 6)}…${mandate.signer.slice(-4)}` : 'Not set', 'Key that must sign its requests'],
   ]
 
   return (
@@ -344,13 +376,6 @@ function LivePermissions({ agent }: { agent: Agent }) {
       <Card>
         <CardHead title="Mandate records" hint="ENS text records on this agent's resolver, read live." />
         <TraitPills agent={agent} className="mt-3" />
-        {mandate.aliasTo && (
-          <p className="mt-3 rounded-md border border-delegated/30 bg-delegated/[0.06] px-3 py-2.5 text-[12.5px] text-delegated">
-            Alias of {mandate.aliasTo} — this name stores no records of its own; everything above
-            resolves from its target on-chain. Verify with <span className="font-mono">getAlias</span> on
-            the resolver below.
-          </p>
-        )}
         {mandate.recordsError ? (
           <p className="mt-4 rounded-md border border-warn/30 bg-warn/[0.06] px-3 py-2.5 text-[12.5px] text-warn">
             {mandate.recordsError}. The gateway will refuse this agent until its records are set.
@@ -363,7 +388,7 @@ function LivePermissions({ agent }: { agent: Agent }) {
                   <span className="block font-mono text-[12.5px] text-ink-dim">{key}</span>
                   {note && <span className="block text-[11.5px] text-faint">{note}</span>}
                 </dt>
-                <dd className="numeric text-[13px] text-ink">{value}</dd>
+                <dd className="numeric max-w-[50%] truncate text-right text-[13px] text-ink">{value}</dd>
               </div>
             ))}
           </dl>
@@ -375,7 +400,7 @@ function LivePermissions({ agent }: { agent: Agent }) {
             rel="noreferrer"
             className="mt-3 block border-t border-hairline pt-3 text-[12px] text-muted hover:text-authority active:opacity-70"
           >
-            Resolver {mandate.resolver.slice(0, 6)}…{mandate.resolver.slice(-4)} on Etherscan
+            Resolver {mandate.resolver.slice(0, 6)}…{mandate.resolver.slice(-4)} on {config.ensNetworkLabel}
           </a>
         )}
       </Card>
@@ -424,7 +449,7 @@ function ChildrenTab({ agentId }: { agentId: string }) {
     mandate && !mandate.canParent
       ? agent.status !== 'active'
         ? `${agent.name} is ${agent.status}, so it can't mint children.`
-        : `${agent.name} can't hold children yet — it has no subregistry and isn't bound as a parent in the MandateRegistrar (see contracts/DEPLOY.md).`
+        : `${agent.name} can't hold children yet. It needs a subregistry and a bindParent entry in the MandateRegistrar (contracts/script/DeployQuarantine.s.sol sets these up).`
       : undefined
 
   return (
@@ -440,11 +465,11 @@ function ChildrenTab({ agentId }: { agentId: string }) {
           }
         />
         <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-[#191c22]">
-          <div className="bg-authority" style={{ width: `${(agent.spent / agent.authority) * 100}%` }} />
+          <div className="bg-authority" style={{ width: `${ratio(agent.spent, agent.authority) * 100}%` }} />
           <div
             className="bg-delegated/55"
             style={{
-              width: `${(stats.delegated / agent.authority) * 100}%`,
+              width: `${Math.min(1 - ratio(agent.spent, agent.authority), ratio(stats.delegated, agent.authority)) * 100}%`,
               backgroundImage:
                 'repeating-linear-gradient(115deg, rgba(122,107,255,0.95) 0 3px, rgba(122,107,255,0.42) 3px 6px)',
             }}

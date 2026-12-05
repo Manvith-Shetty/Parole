@@ -1,6 +1,7 @@
 import { config } from '../config'
 import type { PolicyDecision } from '../gateway/types'
 import type { AssetInfo } from './runner'
+import { withToken } from '../auth/adminToken'
 
 export interface ServiceHealth {
   name: string
@@ -42,11 +43,66 @@ export interface OpsResult {
 
 export type Stage = 'detect' | 'diagnose' | 'fix' | 'verify'
 
+export interface Taint {
+  source: string
+  fingerprint: string
+}
+
+export type IncidentStepName =
+  | 'detected'
+  | 'quarantined'
+  | 'cleared'
+  | 'quarantine_failed'
+  | 'untrusted_skipped'
+  | 'briefed'
+  | 'diagnosis'
+  | 'tainted_attempt_skipped'
+  | 'tainted_attempt'
+  | 'tainted_paid'
+  | 'tainted_refused'
+  | 'briefed_clean'
+  | 'clean_diagnosis'
+  | 'ordering'
+  | 'repaired'
+  | 'recovered'
+  | 'still_failing'
+  | 'start'
+  | 'discovered'
+  | 'no_provider'
+  | 'planned'
+  | 'quote'
+  | 'quote_failed'
+  | 'over_budget'
+  | 'authorization'
+  | 'authorization_failed'
+  | 'denied'
+  | 'selected'
+  | 'payment_required'
+  | 'refused'
+  | 'paying'
+  | 'payment_failed'
+  | 'service_failed'
+  | 'settled'
+  | 'result'
+  | 'audited'
+  | 'audit_pending'
+  | 'error'
+
 export interface IncidentStep {
   stage: Stage
-  step: string
+  step: IncidentStepName | (string & {})
   at_ms: number
   agent?: string
+  service?: string
+  quote_id?: string
+  base_url?: string
+  because?: string
+  mode?: string
+  proof?: string
+  taint?: Taint[]
+  tainted?: boolean
+  dropped?: OpsAction[]
+  confirmed_checks?: number
   problems?: string[]
   prompt?: string
   provider?: string
@@ -90,6 +146,9 @@ export interface Incident {
   spent: number
   asset: AssetInfo | null
   mttr_ms: number | null
+  taint?: Taint[]
+  quarantined?: string[]
+  dropped?: OpsAction[]
   steps: IncidentStep[]
 }
 
@@ -112,21 +171,22 @@ export interface AutopilotState {
 }
 
 function url(path: string): string {
-  return `${config.runnerUrl.replace(/\/$/, '')}${path}`
-}
-
-function headers(): Record<string, string> {
-  const base = { 'content-type': 'application/json' }
-  return config.runnerToken ? { ...base, authorization: `Bearer ${config.runnerToken}` } : base
+  return `${config.runnerUrl}${path}`
 }
 
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url(path), { ...init, headers: headers() })
+  const write = Boolean(init?.method && init.method !== 'GET')
+  const response = write
+    ? await withToken('runner', (auth) =>
+        fetch(url(path), { ...init, headers: { ...auth, 'content-type': 'application/json' } }),
+      )
+    : await fetch(url(path), init)
   const text = await response.text()
   let body: unknown = null
   try {
     body = text ? JSON.parse(text) : null
   } catch {
+    body = null
   }
   if (!response.ok) {
     const message = (body as { error?: string } | null)?.error

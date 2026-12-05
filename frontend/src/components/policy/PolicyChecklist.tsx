@@ -1,10 +1,13 @@
-import type { PolicyCheck, PolicyDecision } from '../../lib/gateway/types'
+import type { PolicyCheck, PolicyDecision, Violation } from '../../lib/gateway/types'
 import { config } from '../../lib/config'
 import { useLeash } from '../../lib/store'
 import { cx, money } from '../../lib/utils'
 
-const VIOLATION_CHECK: Record<string, PolicyCheck['id']> = {
+const VIOLATION_CHECK: Partial<Record<Violation, PolicyCheck['id']>> = {
   unresolvable: 'active',
+  unavailable: 'active',
+  quarantined: 'quarantine',
+  over_rate: 'rate',
   expired: 'expiry',
   over_budget: 'authority',
   insufficient_authority: 'authority',
@@ -39,6 +42,12 @@ export function PolicyChecklist({ decision, className }: { decision: PolicyDecis
       }
       case 'per_call':
         return `${node} allows at most ${usd(records?.maxPerCall)} per request.`
+      case 'quarantine': {
+        const reason = records?.quarantined
+        return `${node} is quarantined${reason ? ` (${reason})` : ''}, so only ${records?.quarantineAllows.join(', ') || 'nothing'} up to ${usd(records?.quarantineMaxPerCall)} gets through.`
+      }
+      case 'rate':
+        return `${node} allows at most ${usd(records?.ratePerMinute)} per minute.`
       case 'service':
         return `${node}'s policy doesn't permit ${decision.service}.`
       case 'asset':
@@ -46,7 +55,7 @@ export function PolicyChecklist({ decision, className }: { decision: PolicyDecis
     }
   }
 
-  const decidingId = decision.violation ? VIOLATION_CHECK[decision.violation] : undefined
+  const decidingId = decision.violation ? VIOLATION_CHECK[decision.violation as Violation] : undefined
   const deciding = decision.checks.find((c) => c.id === decidingId && c.status === 'fail')
   const reason = decision.approved ? null : (deciding && detail(deciding)) ?? decision.reason
 

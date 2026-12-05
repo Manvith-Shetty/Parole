@@ -9,7 +9,7 @@ function build(): Chain {
     id: config.ensChainId,
     name: config.ensChainName,
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: [config.sepoliaRpcUrl] } },
+    rpcUrls: { default: { http: [config.ensRpcUrl] } },
     blockExplorers: { default: { name: 'Explorer', url: config.ethExplorerUrl } },
     contracts: { multicall3: { address: config.multicall3 as `0x${string}` } },
   })

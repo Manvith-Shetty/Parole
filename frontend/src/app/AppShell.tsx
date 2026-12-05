@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from '../components/layout/Sidebar'
 import { Topbar } from '../components/layout/Topbar'
@@ -10,6 +10,7 @@ import { RunAgentModal } from '../components/agents/RunAgentModal'
 import { AgentDrawer } from '../components/agents/AgentDrawer'
 import { TransactionDrawer } from '../components/activity/TransactionDrawer'
 import { DemoControls } from '../components/demo/DemoControls'
+import { AdminTokenPrompt } from '../components/layout/AdminTokenPrompt'
 import { config } from '../lib/config'
 import { explain } from '../lib/live/wallet'
 import { useLeash } from '../lib/store'
@@ -34,6 +35,25 @@ export function AppShell() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [ui])
+
+  useEffect(() => {
+    if (!navOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNavOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [navOpen])
+
+  const shown = useRef(new Set<string>())
+  const scanErrors = live.active ? live.snapshot?.scanErrors : undefined
+  useEffect(() => {
+    for (const message of scanErrors ?? []) {
+      if (shown.current.has(message)) continue
+      shown.current.add(message)
+      push({ tone: 'blocked', title: 'Part of the tree could not be read', body: message })
+    }
+  }, [scanErrors, push])
 
   return (
     <div className="flex min-h-screen bg-canvas">
@@ -65,7 +85,7 @@ export function AppShell() {
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-delegated/35 bg-delegated/[0.07] px-4 py-3">
               <p className="copy text-[13px] text-ink-dim">
                 <span className="font-medium text-delegated">Simulated data.</span> Agents, payments and receipts here
-                are generated for the demo. Nothing touches {config.ensChainName} or Hedera.
+                are generated for the demo. Nothing touches {config.ensNetworkLabel} or {config.hederaNetworkName}.
               </p>
               <Button size="sm" onClick={() => setDemoMode(false)}>
                 Show the live system
@@ -119,6 +139,8 @@ export function AppShell() {
       />
 
       <TransactionDrawer event={ui.eventDrawer} onClose={ui.closeEvent} />
+
+      <AdminTokenPrompt />
 
       <RevokeAgentModal
         agent={ui.revokeTarget}

@@ -2,7 +2,7 @@ import { useLeash } from '../../lib/store'
 import { config } from '../../lib/config'
 
 const SOURCE_LABEL = {
-  ens: `ENS tree (${config.ensChainName})`,
+  ens: `ENS tree (${config.ensNetworkLabel})`,
   hcs: 'HCS topic (Hedera mirror node)',
   gateway: 'Gateway',
   payer: 'Shared wallet balance',

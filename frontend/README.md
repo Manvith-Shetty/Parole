@@ -6,9 +6,10 @@ policies, services and settings. React + Vite + Tailwind.
 It runs in two modes, switched by the **Demo Mode** toggle in the topbar:
 
 - **Live (default)** — reads the real deployment: the ENSv2 mandate tree on
-  Sepolia, and every receipt and refusal the gateway publishes to its HCS topic
-  on Hedera testnet. Revoke, restore and create are real Sepolia transactions
-  signed in your browser wallet.
+  Ethereum (Sepolia or mainnet, set by `VITE_ENS_CHAIN_ID`), and every receipt,
+  refusal and quarantine change published to the HCS topic on Hedera (testnet
+  or mainnet, set by `VITE_HEDERA_NETWORK`). Revoke, restore, create and
+  quarantine are real Ethereum transactions signed in your browser wallet.
 - **Demo** — generated data and a simulation panel, for walking through the
   product without any network.
 
@@ -19,26 +20,35 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-No `.env` is needed: every setting defaults to the public deployment. To point
-at a redeploy, copy `.env.example` to `.env`, override what changed, and
-rebuild — `VITE_*` values are baked in at build time. Nothing deployment-specific
+Copy `.env.example` to `.env` and set `VITE_ENS_TOP_REGISTRY` and
+`VITE_ENS_REGISTRAR` to the addresses `contracts/script/DeployQuarantine.s.sol`
+printed; without them the tree reports itself as not configured. Everything
+else defaults to the public Sepolia and Hedera testnet endpoints. Override what
+changed and rebuild — `VITE_*` values are baked in at build time. Nothing deployment-specific
 is written into `src/`: contract addresses, chain and explorer URLs, RPCs and
 their fallbacks, Hedera ids, the asset, the default agent, the service list,
 default tasks, Autopilot's shop link and labels, and refresh intervals all come
 from `src/lib/config.ts`, which reads `.env.example`'s keys. Network names in
-the interface follow `VITE_ENS_CHAIN_NAME` and `VITE_HEDERA_NETWORK`.
+the interface follow `VITE_ENS_CHAIN_ID` and `VITE_HEDERA_NETWORK`.
 `scripts/set-record.mjs` reads the same `.env`, so one file points both the
-dashboard and the script at a deployment.
+dashboard and the script at a deployment:
+
+```bash
+DEPLOYER_KEY=0x... node scripts/set-record.mjs sub.agent.root quarantined 0
+```
+
+Its RPC comes from `ETH_RPC_URL` (or `SEPOLIA_RPC_URL` on Sepolia, then `VITE_ENS_RPC_URL`).
+Pass `--dry-run` with `DEPLOYER_ADDRESS` to check permissions without sending.
 
 ## Where live data comes from
 
 | What | Source | Notes |
 |---|---|---|
-| Agent tree, budgets, expiries | Sepolia RPC, straight from the browser | Rebuilt from registry + registrar events from the deploy block, then current state (expiry, resolver, subregistry, text records) read in batched calls — the same walk `crates/mandate` does for the gateway. |
-| Payments and refusals | HCS topic via the Hedera mirror node | The gateway publishes both to one topic (`kind` tells them apart), so the log survives gateway restarts and anyone can replay it. |
-| Manifest, in-memory receipts and refusals | The gateway, through `/api` | Optional — HCS already carries the same records. |
+| Agent tree, budgets, expiries, quarantine | Ethereum RPC, straight from the browser | Rebuilt from registry + registrar events from the deploy block, then current state (expiry, resolver, subregistry, text records read through `resolve`) in batched calls — the same walk `crates/mandate` does for the gateway. |
+| Payments, refusals, quarantine changes | HCS topic via the Hedera mirror node | The gateway and runner publish to one topic (`kind` tells them apart; unknown kinds are ignored), so the log survives restarts and anyone can replay it. |
+| Manifest, in-memory receipts and refusals, spend totals | The gateway, through `/api` | Spend comes from `GET /v1/spent` when the gateway is up, HCS otherwise. |
 | Shared agent wallet balance | Hedera mirror node | Every demo agent pays from `VITE_HEDERA_PAYER_ACCOUNT`. |
-| Paid requests | The agent runner, through `/runner` | Optional: only needed to start purchases from the dashboard. |
+| Paid requests, Autopilot, Trading | The agent runner, through `/runner` | Optional: only needed to start runs from the dashboard. |
 
 Amounts: on-chain budgets and receipt amounts are raw integers. The dashboard
 reads them as USDC (6 decimals — `VITE_ASSET_*`), so the live tree's
@@ -47,10 +57,9 @@ another asset (e.g. HBAR) are listed with their own unit and never added to
 USDC spend.
 
 What the gateway enforces on each payment, at every node up the chain:
-`budget` and `maxPerCall` (each against the single payment — there's no
-running total). `ratePerMinute` and `allowedServices` are recorded and shown,
-but not enforced yet. "Spent" in the dashboard is the sum of that agent's
-receipts.
+active name, quarantine (a quarantined ancestor blocks its children), authority,
+`maxPerCall`, `ratePerMinute`, `allowedServices`, `allowedAssets` and expiry.
+"Spent" is the gateway ledger's subtree total for that agent.
 
 ## Making a paid request
 
@@ -69,13 +78,18 @@ authority, payment failed, service failed, audit pending.
 The runner has no CORS, so it's reached at `/runner` like the gateway is at
 `/api`: `RUNNER_PROXY_TARGET` in dev (default `http://localhost:4030`), and a
 `/runner/*` rewrite when deployed. If the runner was started with
-`RUNNER_TOKEN`, set `VITE_RUNNER_TOKEN` to match.
+`RUNNER_TOKEN`, the dashboard asks for it the first time an action needs it and
+keeps it in session storage for that tab; it is never built into the bundle.
+
+**Trading** sends a market read (optionally with untrusted news) to the runner's
+`POST /v1/trade` and shows each pass, the on-chain swap or refusal, the ledger
+reason, and whether the agent was quarantined on the way.
 
 ## Writing to the tree
 
-Revoke, restore and create need a browser wallet (MetaMask) on Sepolia, and an
-account holding the registry roles — for the current deployment that's the
-deployer, `0x06de…7c08`. Every transaction is simulated before the wallet is
+Revoke, restore, create and quarantine need a browser wallet (MetaMask) on the
+configured Ethereum chain, and an account holding the registry and resolver
+roles, normally the deployer. Every transaction is simulated before the wallet is
 asked to sign, so a missing role or a registrar rule comes back as a readable
 reason.
 
@@ -84,17 +98,23 @@ reason.
 - **Restore** — `renew` the name, back to its parent's expiry (90 days at the
   root).
 - **Create** — `MandateRegistrar.registerChild` (which checks budget ≤ parent's
-  and expiry ≤ parent's on-chain), then one resolver `multicall` writing the
-  five policy records (budget, maxPerCall, ratePerMinute, allowedServices,
-  allowedAssets). Only agents with a subregistry and a registrar binding
-  can have children — today that's `root` and `agent.root`.
+  and expiry ≤ parent's on-chain), then one resolver `multicall` of
+  `setText(name, key, value)` writing the policy records; swap and quarantine
+  limits are inherited from the parent. Only agents with a subregistry and a
+  registrar binding (`parentNameFor`) can have children.
+- **Quarantine** — one `setText` of the `quarantined` record; `0` clears it.
+
+Every write is followed by a refresh that bypasses the cache and waits for the
+transaction's block.
 
 ## Deploying
 
 `npm run build` produces a static `dist/`. The gateway sends no CORS headers,
 so the browser can't call it cross-origin — two ways around that:
 
-**Same-origin proxy (recommended)** — leave `VITE_GATEWAY_URL` unset. The app
+**Same-origin proxy (recommended)** — leave `VITE_GATEWAY_URL` unset. Tokens
+stay on the backends: the proxy only forwards, and admin calls carry the token
+the user enters. The app
 calls relative `/api/*`; configure whatever serves `dist/` to proxy that prefix
 to the gateway, stripping it:
 
@@ -113,10 +133,3 @@ the HCS audit trail are read without it.
 
 In dev, `GATEWAY_PROXY_TARGET` (server-side only, default
 `http://localhost:4021`) is where the Vite dev server forwards `/api`.
-
-## Screenshot tooling
-
-`node serve.mjs` serves the app at http://localhost:3000 (it won't start a
-second instance). `node screenshot.mjs <url> [label]` saves a PNG to
-`./temporary screenshots/` — see its header comment for `--click`, `--type`,
-`--key` and `--full`.

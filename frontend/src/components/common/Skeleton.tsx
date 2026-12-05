@@ -11,16 +11,6 @@ export function Skeleton({ className }: { className?: string }) {
   )
 }
 
-export function SkeletonRows({ rows = 5 }: { rows?: number }) {
-  return (
-    <div className="space-y-2">
-      {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} className="h-11 w-full" />
-      ))}
-    </div>
-  )
-}
-
 export function SkeletonKpis() {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
