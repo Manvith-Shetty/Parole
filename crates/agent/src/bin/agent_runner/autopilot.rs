@@ -321,13 +321,22 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
     };
 
     set_status(runner, id, "diagnosing");
-    let (prompt, taints) = diagnosis_prompt(&offer, &health, true);
-    let watching = runner.watcher.enabled() && !taints.is_empty();
-    update(runner, id, |i| i.taint = taints.clone());
+    let (mut prompt, mut taints) = diagnosis_prompt(&offer, &health, true);
+    let mut watching = runner.watcher.enabled() && !taints.is_empty();
     if watching {
         let why = taint::reason(&taints);
-        quarantine(runner, id, "diagnose", &cfg.diagnose_agent, Some(&why), "it is about to read untrusted log text").await;
+        let held = quarantine(runner, id, "diagnose", &cfg.diagnose_agent, Some(&why), "it is about to read untrusted log text").await;
+        if !held {
+            push_step(runner, id, "diagnose", json!({
+                "step": "untrusted_skipped",
+                "agent": cfg.diagnose_agent,
+                "because": "the quarantine couldn't be written, so the log text is left out",
+            }));
+            (prompt, taints) = diagnosis_prompt(&offer, &health, false);
+            watching = false;
+        }
     }
+    update(runner, id, |i| i.taint = taints.clone());
     push_step(runner, id, "diagnose", json!({
         "step": "briefed",
         "agent": cfg.diagnose_agent,
@@ -348,8 +357,16 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
 
     if tainted {
         let why = format!("plan from {}", taint::reason(&taints));
-        quarantine(runner, id, "fix", &cfg.fix_agent, Some(&why), "it would act on a plan written from untrusted text").await;
-        if let Some(first) = plan.actions.first().cloned() {
+        let fixer_held =
+            quarantine(runner, id, "fix", &cfg.fix_agent, Some(&why), "it would act on a plan written from untrusted text").await;
+        if !fixer_held {
+            push_step(runner, id, "fix", json!({
+                "step": "tainted_attempt_skipped",
+                "agent": cfg.fix_agent,
+                "because": "the quarantine couldn't be written, so the tainted plan is never tried",
+            }));
+        }
+        if let Some(first) = plan.actions.first().cloned().filter(|_| fixer_held) {
             let label = format!("{} {}", first.action, first.service);
             push_step(runner, id, "fix", json!({ "step": "tainted_attempt", "agent": cfg.fix_agent, "action": first }));
             let emit = |v: Value| push_step(runner, id, "fix", v);
@@ -392,7 +409,9 @@ async fn pipeline(runner: &Arc<Runner>, id: &str, budget: Option<u64>) -> (&'sta
             "dropped": dropped,
         }));
         update(runner, id, |i| i.dropped = dropped);
-        quarantine(runner, id, "fix", &cfg.fix_agent, None, "it now acts on a plan made without the untrusted text").await;
+        if fixer_held {
+            quarantine(runner, id, "fix", &cfg.fix_agent, None, "it now acts on a plan made without the untrusted text").await;
+        }
         plan = clean;
     }
     update(runner, id, |i| {
@@ -503,9 +522,21 @@ async fn diagnose(
     }
 }
 
-async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, reason: Option<&str>, because: &str) {
-    let providers: Vec<String> = discover(runner).await.into_iter().map(|d| d.base_url).collect();
-    match runner.watcher.set(name, reason, &providers).await {
+async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, reason: Option<&str>, because: &str) -> bool {
+    let providers: Vec<String> = if runner.watcher.mode() == "mock" {
+        discover(runner).await.into_iter().map(|d| d.base_url).collect()
+    } else {
+        Vec::new()
+    };
+    let mut result = runner.watcher.set(name, reason, &providers).await;
+    for wait in [1, 3] {
+        if result.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        result = runner.watcher.set(name, reason, &providers).await;
+    }
+    match result {
         Ok(written) => {
             update(runner, id, |i| {
                 i.quarantined.retain(|n| n != name);
@@ -521,13 +552,17 @@ async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, rea
                 "proof": written.proof,
                 "mode": runner.watcher.mode(),
             }));
+            true
         }
-        Err(error) => push_step(runner, id, stage, json!({
-            "step": "quarantine_failed",
-            "agent": name,
-            "reason": reason,
-            "message": format!("{error:#}"),
-        })),
+        Err(error) => {
+            push_step(runner, id, stage, json!({
+                "step": "quarantine_failed",
+                "agent": name,
+                "reason": reason,
+                "message": format!("{error:#}"),
+            }));
+            false
+        }
     }
 }
 
@@ -781,6 +816,7 @@ pub(crate) async fn chaos_route(
     };
     match reqwest::Client::new()
         .post(format!("{}/v1/ops/chaos", provider.base_url))
+        .bearer_auth(super::gateway_admin_token())
         .timeout(Duration::from_secs(30))
         .json(&json!({ "scenario": body.scenario }))
         .send()

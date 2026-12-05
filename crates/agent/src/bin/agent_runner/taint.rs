@@ -90,6 +90,7 @@ impl Watcher {
                 for base in providers {
                     let response = http
                         .post(format!("{base}/v1/mandate/quarantine"))
+                        .bearer_auth(super::gateway_admin_token())
                         .json(&json!({ "name": name, "reason": reason }))
                         .timeout(std::time::Duration::from_secs(5))
                         .send()
@@ -98,7 +99,11 @@ impl Watcher {
                         reached += 1;
                     }
                 }
-                anyhow::ensure!(reached > 0, "no provider accepted the quarantine (are they in MANDATE_MODE=mock?)");
+                anyhow::ensure!(
+                    !providers.is_empty() && reached == providers.len(),
+                    "only {reached} of {} providers accepted the quarantine (are they all in MANDATE_MODE=mock, with the name seeded?)",
+                    providers.len()
+                );
                 format!("mock ({reached} provider{})", if reached == 1 { "" } else { "s" })
             }
             Self::Ens(q) => q.set(name, reason).await?.to_string(),

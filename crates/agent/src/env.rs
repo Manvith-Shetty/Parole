@@ -27,7 +27,7 @@ impl AgentEnv {
             prompt: get_from_env_unsafe("PROMPT")
                 .unwrap_or_else(|_| "Explain Hedera's hashgraph consensus in three sentences.".into()),
             max_output_tokens: get_from_env_unsafe("MAX_OUTPUT_TOKENS").unwrap_or(128),
-            budget_atomic: get_from_env_unsafe("BUDGET_ATOMIC").unwrap_or(50_000_000),
+            budget_atomic: get_from_env_unsafe("BUDGET_ATOMIC").unwrap_or(5_000),
             agent_ens_name: get_from_env_unsafe("AGENT_ENS_NAME")?,
         })
     }

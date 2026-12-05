@@ -73,8 +73,13 @@ async fn main() -> Result<()> {
     println!();
     println!("── payment ──────────────────────────────────────────────");
     println!("  POST {}&agent={}", chosen.quote.infer_url, env.agent_ens_name);
+    let signature = std::env::var("AGENT_KEY")
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .map(|k| mandate::AgentKey::parse(&k).and_then(|key| key.sign(&chosen.quote.quote_id, &env.agent_ens_name)))
+        .transpose()?;
     match client
-        .purchase(chosen, &env.agent_ens_name, env.budget_atomic)
+        .purchase(chosen, &env.agent_ens_name, env.budget_atomic, signature.as_deref())
         .await?
     {
         PurchaseOutcome::MandateRejected { reason } => {

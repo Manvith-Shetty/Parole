@@ -44,6 +44,14 @@ struct Runner {
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
     watcher: taint::Watcher,
     trader: Option<trader::Trader>,
+    agent_keys: Vec<(String, mandate::AgentKey)>,
+}
+
+impl Runner {
+    fn sign_for(&self, quote_id: &str, agent: &str) -> Option<String> {
+        let (_, key) = self.agent_keys.iter().find(|(name, _)| name == agent)?;
+        key.sign(quote_id, agent).ok()
+    }
 }
 
 #[derive(Deserialize)]
@@ -104,7 +112,15 @@ async fn main() -> Result<()> {
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
         watcher: taint::Watcher::from_env()?,
         trader: trader::Trader::from_env(),
+        agent_keys: get_from_env_unsafe::<String>("AGENT_KEYS")
+            .ok()
+            .map(|raw| mandate::parse_agent_keys(&raw))
+            .transpose()?
+            .unwrap_or_default(),
     });
+    for (name, key) in &runner.agent_keys {
+        tracing::info!(agent = %name, signer = %key.address(), "agent key loaded");
+    }
     autopilot::spawn_watcher(Arc::clone(&runner));
     if let Some(planner) = runner.planner.clone() {
         tokio::spawn(async move {
@@ -158,6 +174,10 @@ fn authorized(runner: &Runner, headers: &HeaderMap) -> bool {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .is_some_and(|given| given == expected)
+}
+
+fn gateway_admin_token() -> String {
+    std::env::var("GATEWAY_ADMIN_TOKEN").unwrap_or_default()
 }
 
 fn valid_agent_name(name: &str) -> bool {
@@ -242,6 +262,21 @@ async fn topic_messages(runner: &Runner, topic: &str, limit: u32) -> Result<Vec<
         .collect())
 }
 
+fn announced_host_allowed(base: &str, configured: &[String]) -> bool {
+    let host_of = |url: &str| reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_lowercase));
+    let Some(host) = host_of(base) else {
+        return false;
+    };
+    let mut allowed: Vec<String> = std::env::var("ANNOUNCE_HOSTS")
+        .unwrap_or_else(|_| "localhost,127.0.0.1".into())
+        .split(',')
+        .map(|h| h.trim().to_lowercase())
+        .filter(|h| !h.is_empty())
+        .collect();
+    allowed.extend(configured.iter().filter_map(|c| host_of(c)));
+    allowed.iter().any(|h| h == "*" || *h == host)
+}
+
 async fn discover(runner: &Runner) -> Vec<Discovered> {
     let http = reqwest::Client::new();
     let fetch = |base: String| {
@@ -286,6 +321,8 @@ async fn discover(runner: &Runner) -> Vec<Discovered> {
                     let base = base.trim_end_matches('/').to_owned();
                     if let Some(known) = found.get_mut(&base) {
                         known.source = "hcs";
+                    } else if !announced_host_allowed(&base, &runner.providers) {
+                        tracing::debug!(%base, "ignoring an announced provider outside ANNOUNCE_HOSTS");
                     } else {
                         let (base, manifest) = fetch(base).await;
                         found.insert(base.clone(), Discovered { base_url: base, source: "hcs", manifest });
@@ -530,7 +567,11 @@ async fn stop_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, Json(
     if body.id.is_empty() || !body.id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return refuse(StatusCode::BAD_REQUEST, "bad resource id");
     }
-    match reqwest::Client::new().post(format!("{base}/v1/resources/{}/stop", body.id)).send().await {
+    match reqwest::Client::new()
+        .post(format!("{base}/v1/resources/{}/stop", body.id))
+        .bearer_auth(gateway_admin_token())
+        .send()
+        .await {
         Ok(r) => {
             let status = StatusCode::from_u16(r.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             (status, Json(r.json::<Value>().await.unwrap_or(Value::Null))).into_response()
@@ -690,7 +731,8 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
             "quote_id": offer.quote.quote_id,
         }));
 
-        match client.challenge(offer, agent).await? {
+        let signature = runner.sign_for(&offer.quote.quote_id, agent);
+        match client.challenge(offer, agent, signature.as_deref()).await? {
             Challenge::MandateRejected { reason } => {
                 emit(json!({ "step": "refused", "reason": reason }));
                 return Ok(None);
@@ -700,7 +742,7 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
             }
         }
         emit(json!({ "step": "paying", "payer": runner.wallet.account_id.to_string() }));
-        let outcome = match client.purchase(offer, agent, budget).await {
+        let outcome = match client.purchase(offer, agent, budget, signature.as_deref()).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 emit(json!({ "step": "payment_failed", "message": format!("{error:#}") }));
@@ -786,6 +828,15 @@ async fn audit(runner: &Runner, topic: Option<&str>, settlement: Option<&Settlem
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn announced_providers_are_limited_to_known_hosts() {
+        let configured = vec!["https://gw.example.com".to_owned()];
+        assert!(super::announced_host_allowed("http://localhost:4022", &configured));
+        assert!(super::announced_host_allowed("https://gw.example.com:4025", &configured));
+        assert!(!super::announced_host_allowed("http://169.254.169.254", &configured));
+        assert!(!super::announced_host_allowed("not a url", &configured));
+    }
+
     use super::valid_agent_name;
 
     #[test]

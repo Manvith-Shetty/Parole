@@ -99,12 +99,13 @@ impl Client {
         Ok(Offer { manifest, quote })
     }
 
-    pub async fn challenge(&self, offer: &Offer, agent_ens_name: &str) -> Result<Challenge> {
+    pub async fn challenge(&self, offer: &Offer, agent_ens_name: &str, signature: Option<&str>) -> Result<Challenge> {
         let url = format!("{}&agent={agent_ens_name}", offer.quote.infer_url);
-        let response = self
-            .http
-            .post(&url)
-            .json(&serde_json::json!({}))
+        let mut request = self.http.post(&url).json(&serde_json::json!({}));
+        if let Some(signature) = signature {
+            request = request.header(mandate::SIGNATURE_HEADER, signature);
+        }
+        let response = request
             .send()
             .await
             .context("probe request failed")?;
@@ -135,6 +136,7 @@ impl Client {
         offer: &Offer,
         agent_ens_name: &str,
         budget: u64,
+        signature: Option<&str>,
     ) -> Result<PurchaseOutcome> {
         let signer = HederaSigner::new(self.wallet.account_id, self.wallet.private_key.clone());
 
@@ -147,7 +149,7 @@ impl Client {
                     .parse()
                     .context("provider advertised an unparsable network")?,
                 asset: offer.quote.asset.id.as_str().into(),
-                max_amount_per_payment: Some(budget.to_string().into()),
+                max_amount_per_payment: Some(budget.min(offer.quote.amount).to_string().into()),
             }]),
         };
 
@@ -158,9 +160,11 @@ impl Client {
         );
 
         let url = format!("{}&agent={agent_ens_name}", offer.quote.infer_url);
-        let response = paying
-            .post(&url)
-            .json(&serde_json::json!({}))
+        let mut request = paying.post(&url).json(&serde_json::json!({}));
+        if let Some(signature) = signature {
+            request = request.header(mandate::SIGNATURE_HEADER, signature);
+        }
+        let response = request
             .send()
             .await
             .context("paid request failed")?;
