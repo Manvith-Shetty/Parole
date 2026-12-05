@@ -13,6 +13,7 @@ interface IENSRegistry {
     function getStatus(uint256 anyId) external view returns (uint8);
     function getExpiry(uint256 anyId) external view returns (uint64);
     function getResolver(string calldata label) external view returns (address);
+    function getSubregistry(string calldata label) external view returns (address);
 }
 
 interface IENSResolver {
@@ -38,7 +39,10 @@ contract MandateRegistrar {
     address public owner;
 
     mapping(address => mapping(uint256 => bytes32)) public parentNodeFor;
+    mapping(address => bool) public minters;
 
+    event MinterSet(address indexed minter, bool allowed);
+    event OwnershipTransferred(address indexed next);
     event ParentBound(address indexed parentRegistry, uint256 indexed parentLabelhash, bytes32 parentNode);
     event MandateRegistered(
         address indexed targetRegistry,
@@ -51,6 +55,8 @@ contract MandateRegistrar {
     );
 
     error NotOwner();
+    error NotMinter();
+    error WrongRegistry(address expected, address given);
     error ParentNotBound();
     error ParentExpired();
     error ParentResolverUnset();
@@ -69,6 +75,16 @@ contract MandateRegistrar {
     constructor(IENSRegistry registry) {
         REGISTRY = registry;
         owner = msg.sender;
+    }
+
+    function setMinter(address minter, bool allowed) external onlyOwner {
+        minters[minter] = allowed;
+        emit MinterSet(minter, allowed);
+    }
+
+    function transferOwnership(address next) external onlyOwner {
+        owner = next;
+        emit OwnershipTransferred(next);
     }
 
     function bindParent(address parentRegistry, string calldata parentLabel, bytes32 parentNode)
@@ -90,6 +106,7 @@ contract MandateRegistrar {
         uint64 budget,
         uint64 expiry
     ) external returns (uint256 tokenId) {
+        if (msg.sender != owner && !minters[msg.sender]) revert NotMinter();
         uint256 parentLabelhash = uint256(keccak256(bytes(parentLabel)));
         bytes32 parentNode = parentNodeFor[parentRegistry][parentLabelhash];
         if (parentNode == bytes32(0)) revert ParentNotBound();
@@ -99,6 +116,9 @@ contract MandateRegistrar {
         if (expiry > parentExpiry) revert ExpiryExceedsParent(expiry, parentExpiry);
         if (expiry <= uint64(block.timestamp)) revert ExpiryNotFuture();
         if (nameOwner == address(0)) revert InvalidOwner();
+
+        address wired = IENSRegistry(parentRegistry).getSubregistry(parentLabel);
+        if (wired != targetRegistry) revert WrongRegistry(wired, targetRegistry);
 
         address parentResolver = IENSRegistry(parentRegistry).getResolver(parentLabel);
         if (parentResolver == address(0)) revert ParentResolverUnset();

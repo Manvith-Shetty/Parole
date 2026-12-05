@@ -101,16 +101,16 @@ contract DeployQuarantine {
         IENSRegistry(address(t.l1)).register("root", deployer, address(0), address(t.r1), bitmap, uint64(block.timestamp + 180 days));
         t.r1.setText(t.rootNode, "budget", "100000");
 
+        t.l1.setSubregistry(uint256(keccak256("root")), address(t.l2));
         registrar.bindParent(address(t.l1), "root", t.rootNode);
         registrar.registerChild(address(t.l2), address(t.l1), "root", "agent", deployer, address(t.r2), 50_000, uint64(block.timestamp + 150 days));
         t.r2.setText(t.agentNode, "budget", "50000");
 
+        t.l2.setSubregistry(uint256(keccak256("agent")), address(t.l3));
         registrar.bindParent(address(t.l2), "agent", t.agentNode);
         registrar.registerChild(address(t.l3), address(t.l2), "agent", "sub", deployer, address(t.r3), 10_000, uint64(block.timestamp + 120 days));
         t.r3.setText(t.subNode, "budget", "10000");
 
-        t.l1.setSubregistry(uint256(keccak256("root")), address(t.l2));
-        t.l2.setSubregistry(uint256(keccak256("agent")), address(t.l3));
         t.l2.setParent(address(t.l1), "root");
         t.l3.setParent(address(t.l2), "agent");
     }

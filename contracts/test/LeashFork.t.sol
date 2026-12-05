@@ -111,16 +111,16 @@ contract LeashForkTest {
         l1.register("root", address(this), address(0), address(r1), bitmap, uint64(block.timestamp + 90 days));
         _seed(r1, rootNode, "1000000000", "500000000");
 
+        l1.setSubregistry(uint256(keccak256("root")), address(l2));
         registrar.bindParent(address(l1), "root", rootNode);
         registrar.registerChild(address(l2), address(l1), "root", "agent", address(this), address(r2), 50_000, uint64(block.timestamp + 60 days));
         _seed(r2, agentNode, "200000000", "100000000");
 
+        l2.setSubregistry(uint256(keccak256("agent")), address(l3));
         registrar.bindParent(address(l2), "agent", agentNode);
         registrar.registerChild(address(l3), address(l2), "agent", "sub", address(this), address(r3), 10_000, uint64(block.timestamp + 30 days));
         _seed(r3, subNode, "100000000", "25000000");
 
-        l1.setSubregistry(uint256(keccak256("root")), address(l2));
-        l2.setSubregistry(uint256(keccak256("agent")), address(l3));
         l2.setParent(address(l1), "root");
         l3.setParent(address(l2), "agent");
 

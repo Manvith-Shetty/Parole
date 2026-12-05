@@ -4,6 +4,7 @@ import "../src/MandateRegistrar.sol";
 
 interface Vm {
     function warp(uint256) external;
+    function prank(address) external;
 }
 
 contract MandateAsserts {
@@ -35,6 +36,16 @@ contract StubRegistry {
 
     function setResolverFor(string calldata label, address r) external {
         resolvers[label] = r;
+    }
+
+    mapping(string => address) public subregistries;
+
+    function setSubregistryFor(string calldata label, address r) external {
+        subregistries[label] = r;
+    }
+
+    function getSubregistry(string calldata label) external view returns (address) {
+        return subregistries[label];
     }
 
     function setStatus(uint256 id, uint8 s) external {
@@ -99,6 +110,7 @@ contract MandateRegistrarTest is MandateAsserts {
     function _bindParent(uint64 parentBudget, uint64 parentExpiry) internal {
         parentReg.setExpiry(uint256(keccak256(bytes("agent"))), parentExpiry);
         parentReg.setResolverFor("agent", address(parentResolver));
+        parentReg.setSubregistryFor("agent", address(reg));
         parentResolver.setText(PARENT_NODE, "budget", _toString(parentBudget));
         registrar.bindParent(address(parentReg), "agent", PARENT_NODE);
     }
@@ -125,6 +137,40 @@ contract MandateRegistrarTest is MandateAsserts {
             address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days
         );
         assertEq(tokenId, 1);
+    }
+
+    function testOnlyOwnerOrMintersMayMint() public {
+        _bindParent(50_000, NOW + 60 days);
+        address stranger = address(0xBEEF);
+        vm.prank(stranger);
+        (bool ok, bytes memory ret) = address(registrar).call(
+            abi.encodeCall(
+                MandateRegistrar.registerChild,
+                (address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days)
+            )
+        );
+        assertTrue(!ok);
+        assertEq(ret, abi.encodeWithSelector(MandateRegistrar.NotMinter.selector));
+
+        registrar.setMinter(stranger, true);
+        vm.prank(stranger);
+        uint256 tokenId = registrar.registerChild(
+            address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days
+        );
+        assertEq(tokenId, 1);
+    }
+
+    function testChildMustGoInTheParentsOwnSubregistry() public {
+        _bindParent(50_000, NOW + 60 days);
+        StubRegistry elsewhere = new StubRegistry();
+        (bool ok, bytes memory ret) = address(registrar).call(
+            abi.encodeCall(
+                MandateRegistrar.registerChild,
+                (address(elsewhere), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days)
+            )
+        );
+        assertTrue(!ok);
+        assertEq(ret, abi.encodeWithSelector(MandateRegistrar.WrongRegistry.selector, address(reg), address(elsewhere)));
     }
 
     function testBitmapOmitsTransferRoles() public {
@@ -181,6 +227,7 @@ contract MandateRegistrarTest is MandateAsserts {
     function testRevertWhenParentBudgetUnset() public {
         parentReg.setExpiry(uint256(keccak256(bytes("agent"))), NOW + 60 days);
         parentReg.setResolverFor("agent", address(parentResolver));
+        parentReg.setSubregistryFor("agent", address(reg));
         registrar.bindParent(address(parentReg), "agent", PARENT_NODE);
         try registrar.registerChild(
             address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days

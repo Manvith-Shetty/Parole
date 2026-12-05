@@ -134,6 +134,7 @@ contract DeployMandate {
         IEnsResolver(r1).setText(rootNode, "ratePerMinute", "100000");
         IEnsResolver(r1).setText(rootNode, "maxPerCall", "100000");
 
+        IUserRegistry(l1).setSubregistry(uint256(keccak256(bytes("root"))), l2);
         registrar.bindParent(l1, "root", rootNode);
         registrar.registerChild(l2, l1, "root", "agent", deployer, r2, 50_000, uint64(block.timestamp) + 60 days);
         IEnsResolver(r2).setText(agentNode, "budget", "50000");
@@ -141,6 +142,7 @@ contract DeployMandate {
         IEnsResolver(r2).setText(agentNode, "ratePerMinute", "50000");
         IEnsResolver(r2).setText(agentNode, "maxPerCall", "50000");
 
+        IUserRegistry(l2).setSubregistry(uint256(keccak256(bytes("agent"))), l3);
         registrar.bindParent(l2, "agent", agentNode);
         registrar.registerChild(l3, l2, "agent", "sub", deployer, r3, 10_000, uint64(block.timestamp) + 30 days);
         IEnsResolver(r3).setText(subNode, "budget", "10000");
@@ -148,8 +150,6 @@ contract DeployMandate {
         IEnsResolver(r3).setText(subNode, "ratePerMinute", "10000");
         IEnsResolver(r3).setText(subNode, "maxPerCall", "5000");
 
-        IUserRegistry(l1).setSubregistry(uint256(keccak256(bytes("root"))), l2);
-        IUserRegistry(l2).setSubregistry(uint256(keccak256(bytes("agent"))), l3);
         IUserRegistry(l2).setParent(l1, "root");
         IUserRegistry(l3).setParent(l2, "agent");
 
