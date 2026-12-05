@@ -20,6 +20,7 @@ path = "src/bin/agent_runner/main.rs"
 common = { workspace = true }
 meter = { workspace = true }
 mandate = { workspace = true }
+alloy = { workspace = true }
 
 r402-client = { workspace = true }
 r402-http = { workspace = true }

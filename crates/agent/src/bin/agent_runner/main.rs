@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 
 mod autopilot;
 mod taint;
+mod trader;
 
 use agent::client::{Challenge, Client, Offer, PurchaseOutcome, Settlement, Wallet, hashscan_tx};
 use anyhow::{Context, Result};
@@ -83,6 +84,8 @@ struct Runner {
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
     /// Quarantines agents that read untrusted text (`QUARANTINE_MODE`).
     watcher: taint::Watcher,
+    /// The trading agent on Sepolia, when configured.
+    trader: Option<trader::Trader>,
 }
 
 #[derive(Deserialize)]
@@ -147,6 +150,7 @@ async fn main() -> Result<()> {
         autopilot: autopilot::Config::from_env(),
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
         watcher: taint::Watcher::from_env()?,
+        trader: trader::Trader::from_env(),
     });
     autopilot::spawn_watcher(Arc::clone(&runner));
     if let Some(planner) = runner.planner.clone() {
@@ -166,6 +170,7 @@ async fn main() -> Result<()> {
         .route("/v1/autopilot", get(autopilot::state_route).post(autopilot::toggle_route))
         .route("/v1/autopilot/respond", post(autopilot::respond_route))
         .route("/v1/autopilot/chaos", post(autopilot::chaos_route))
+        .route("/v1/trade", post(trader::trade_route))
         .with_state(Arc::clone(&runner));
 
     let addr = format!("0.0.0.0:{port}");
@@ -225,6 +230,7 @@ async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
         "requires_token": runner.token.is_some(),
         "planner": runner.planner.as_ref().map(|p| p.current()),
         "quarantine": runner.watcher.mode(),
+        "trader": runner.trader.is_some(),
     }))
 }
 
