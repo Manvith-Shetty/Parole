@@ -3,4 +3,7 @@ node_modules
 frontend/dist
 frontend/temporary screenshots
 .git
-*.env
+.cache
+**/.env
+**/*.env
+**/__pycache__

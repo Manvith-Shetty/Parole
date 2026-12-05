@@ -1,3 +1,5 @@
 /target
 .env
 /.cache
+__pycache__/
+*.pyc
