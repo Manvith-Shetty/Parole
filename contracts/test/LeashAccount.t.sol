@@ -49,7 +49,13 @@ contract TextResolver {
 }
 
 contract TestToken {
+    uint8 public decimals;
     mapping(address => uint256) public balanceOf;
+
+    constructor(uint8 d) {
+        decimals = d;
+    }
+
     mapping(address => mapping(address => uint256)) public allowance;
 
     function mint(address to, uint256 amount) external {
@@ -125,6 +131,28 @@ contract TestProxy {
     }
 }
 
+contract TestFeed {
+    int256 public answer;
+    uint256 public updatedAt;
+
+    constructor(int256 a) {
+        answer = a;
+        updatedAt = block.timestamp;
+    }
+
+    function setUpdatedAt(uint256 t) external {
+        updatedAt = t;
+    }
+
+    function decimals() external pure returns (uint8) {
+        return 8;
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        return (1, answer, updatedAt, updatedAt, 1);
+    }
+}
+
 contract LeashAccountTest {
     LeashVm internal constant vm = LeashVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -179,9 +207,9 @@ contract LeashAccountTest {
         _seed(r3, subNode, "120000000", "50000000");
         _seed(r4, sibNode, "120000000", "50000000");
 
-        usdc = new TestToken();
-        weth = new TestToken();
-        junk = new TestToken();
+        usdc = new TestToken(6);
+        weth = new TestToken(18);
+        junk = new TestToken(18);
         permit2 = new TestPermit2();
         router = new TestRouter(permit2);
 
@@ -194,6 +222,9 @@ contract LeashAccountTest {
         sibling = new LeashAccount(address(this), SIB_AGENT, ledger, IPermit2Min(address(permit2)));
         account.setTarget(address(router), LeashAccount.Approval.Permit2);
         sibling.setTarget(address(router), LeashAccount.Approval.Permit2);
+        account.setAsset(address(weth), true, IPriceFeed(address(0)));
+        account.setAsset(address(junk), true, IPriceFeed(address(0)));
+        sibling.setAsset(address(weth), true, IPriceFeed(address(0)));
         ledger.bindAccount(address(account), _labels("sub"));
         ledger.bindAccount(address(sibling), _labels("sib"));
 
@@ -212,11 +243,76 @@ contract LeashAccountTest {
         require(_eq(ledger.nameOf(address(account)), "sub.agent.root"), "name");
     }
 
-    function testSellingIntoBudgetAssetCostsNothing() public {
+    function testSellingWithoutAPriceFeedIsRefused() public {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(weth), address(usdc), 1 ether, 3_000_000_000, address(account)));
+        _expectRevertData(
+            account,
+            AGENT,
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 1 ether, 1, call_),
+            abi.encodeWithSelector(LeashAccount.NoPriceFeed.selector, address(weth))
+        );
+    }
+
+    function testSellingWithAPriceFeedChargesItsValue() public {
+        account.setAsset(address(weth), true, IPriceFeed(address(new TestFeed(3000e8))));
+        bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(weth), address(usdc), 0.01 ether, 30_000_000, address(account)));
         vm.prank(AGENT);
-        account.swap(address(router), address(weth), address(usdc), 1 ether, 1, call_);
-        require(ledger.spent(subNode) == 0, "sell should not draw budget");
+        account.swap(address(router), address(weth), address(usdc), 0.01 ether, 29_000_000, call_);
+        require(ledger.spent(subNode) == 30_000_000, "sell charged at oracle value");
+    }
+
+    function testALossBeyondTheLimitIsRefused() public {
+        account.setAsset(address(weth), true, IPriceFeed(address(new TestFeed(3000e8))));
+        bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(weth), address(usdc), 0.01 ether, 20_000_000, address(account)));
+        _expectRevertData(
+            account,
+            AGENT,
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
+            abi.encodeWithSelector(LeashAccount.LossTooHigh.selector, 30_000_000, 20_000_000)
+        );
+    }
+
+    function testAStalePriceIsRefused() public {
+        TestFeed feed = new TestFeed(3000e8);
+        feed.setUpdatedAt(block.timestamp - 2 days);
+        account.setAsset(address(weth), true, IPriceFeed(address(feed)));
+        bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(weth), address(usdc), 0.01 ether, 30_000_000, address(account)));
+        _expectRevertData(
+            account,
+            AGENT,
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
+            abi.encodeWithSelector(LeashAccount.StalePrice.selector, address(weth))
+        );
+    }
+
+    function testZeroMinOutIsRefused() public {
+        bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 10_000_000, 0.01 ether, address(0xDEAD)));
+        _expectRevertData(
+            account,
+            AGENT,
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 0, call_),
+            abi.encodeWithSelector(LeashAccount.MinOutRequired.selector)
+        );
+    }
+
+    function testAnAssetTheAccountDoesNotHoldIsRefused() public {
+        TestToken other = new TestToken(18);
+        bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(other), 10_000_000, 1 ether, address(account)));
+        _expectRevertData(
+            account,
+            AGENT,
+            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(other), 10_000_000, 1, call_),
+            abi.encodeWithSelector(LeashAccount.AssetNotHeld.selector, address(other))
+        );
+    }
+
+    function testOnlyOwnerSetsAssetsAndRisk() public {
+        vm.prank(AGENT);
+        (bool ok,) = address(account).call(abi.encodeCall(LeashAccount.setAsset, (address(junk), true, IPriceFeed(address(0)))));
+        require(!ok, "agent set an asset");
+        vm.prank(AGENT);
+        (ok,) = address(account).call(abi.encodeCall(LeashAccount.setRisk, (10_000, 1)));
+        require(!ok, "agent set risk");
     }
 
     function testDryRunMatchesCharge() public view {

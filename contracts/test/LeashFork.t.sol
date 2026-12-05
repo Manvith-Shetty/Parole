@@ -132,6 +132,7 @@ contract LeashForkTest {
         account = new LeashAccount(address(this), AGENT, ledger, IPermit2Min(PERMIT2));
         account.setTarget(UNIVERSAL_ROUTER, LeashAccount.Approval.Permit2);
         account.setTarget(API_PROXY, LeashAccount.Approval.Direct);
+        account.setAsset(WETH, true, IPriceFeed(address(0)));
         string[] memory labels = new string[](3);
         labels[0] = "root";
         labels[1] = "agent";
