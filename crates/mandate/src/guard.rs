@@ -10,6 +10,7 @@ use crate::resolver::{MandateNode, MandateResolver};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Violation {
     Unresolvable,
+    Unavailable { detail: String },
     Expired,
     OverBudget { budget: u64 },
     InsufficientAuthority { budget: u64, spent: u64 },
@@ -17,6 +18,7 @@ pub enum Violation {
     ServiceNotPermitted { service: String },
     AssetNotPermitted { asset: String },
     Quarantined { reason: String },
+    OverRate { rate_per_minute: u64, used: u64 },
 }
 
 impl Violation {
@@ -24,6 +26,7 @@ impl Violation {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::Unresolvable => "unresolvable",
+            Self::Unavailable { .. } => "unavailable",
             Self::Expired => "expired",
             Self::OverBudget { .. } => "over_budget",
             Self::InsufficientAuthority { .. } => "insufficient_authority",
@@ -31,6 +34,7 @@ impl Violation {
             Self::ServiceNotPermitted { .. } => "service_not_permitted",
             Self::AssetNotPermitted { .. } => "asset_not_permitted",
             Self::Quarantined { .. } => "quarantined",
+            Self::OverRate { .. } => "over_rate",
         }
     }
 
@@ -39,6 +43,7 @@ impl Violation {
         match self {
             Self::OverBudget { budget } | Self::InsufficientAuthority { budget, .. } => Some(*budget),
             Self::OverPerCallLimit { max_per_call } => Some(*max_per_call),
+            Self::OverRate { rate_per_minute, .. } => Some(*rate_per_minute),
             _ => None,
         }
     }
@@ -55,6 +60,9 @@ impl std::fmt::Display for MandateViolation {
         let node = &self.node;
         match &self.reason {
             Violation::Unresolvable => write!(f, "{node} is not a registered agent"),
+            Violation::Unavailable { detail } => {
+                write!(f, "{node}'s mandate couldn't be read right now ({detail})")
+            }
             Violation::Expired => write!(f, "{node}'s authority has expired or was revoked"),
             Violation::OverBudget { budget } => {
                 write!(f, "request exceeds {node}'s authority of {budget}")
@@ -75,6 +83,10 @@ impl std::fmt::Display for MandateViolation {
             Violation::Quarantined { reason } => {
                 write!(f, "{node} is quarantined ({reason})")
             }
+            Violation::OverRate { rate_per_minute, used } => write!(
+                f,
+                "request exceeds {node}'s rate of {rate_per_minute} per minute ({used} spent in the last minute)"
+            ),
         }
     }
 }
@@ -156,6 +168,16 @@ impl<R: MandateResolver> MandateGuard<R> {
         spent: &Spent,
         tree_asset: Option<&AssetRef>,
     ) -> Decision {
+        self.evaluate_with_rate(request, spent, &Spent::new(), tree_asset).await
+    }
+
+    pub async fn evaluate_with_rate(
+        &self,
+        request: &SpendRequest,
+        spent: &Spent,
+        recent: &Spent,
+        tree_asset: Option<&AssetRef>,
+    ) -> Decision {
         let mut guessed: Vec<String> = Vec::new();
         let mut name = request.agent.as_str();
         loop {
@@ -193,6 +215,14 @@ impl<R: MandateResolver> MandateGuard<R> {
                         reason: Violation::Expired,
                     });
                 }
+                Err(crate::MandateError::Backend { node, source }) => {
+                    break Some(MandateViolation {
+                        node,
+                        reason: Violation::Unavailable {
+                            detail: format!("{source:#}"),
+                        },
+                    });
+                }
                 Err(_) => {
                     break Some(MandateViolation {
                         node: current.clone(),
@@ -213,12 +243,13 @@ impl<R: MandateResolver> MandateGuard<R> {
             .collect();
 
         if let Some(violation) = broken {
-            let unresolvable = violation.reason == Violation::Unresolvable;
+            let unresolvable = matches!(violation.reason, Violation::Unresolvable | Violation::Unavailable { .. });
             let mut checks = vec![
                 fail_or_pass("active", "Agent active", unresolvable.then_some(&violation)),
                 skipped("quarantine", "Not quarantined"),
                 skipped("authority", "Within authority"),
                 skipped("per_call", "Within per-request limit"),
+                skipped("rate", "Within rate limit"),
                 skipped("service", "Service permitted"),
                 skipped("asset", "Asset permitted"),
             ];
@@ -261,7 +292,7 @@ impl<R: MandateResolver> MandateGuard<R> {
             let used = spent.get(name).copied().unwrap_or(0);
             if request.amount > n.budget {
                 Some(Violation::OverBudget { budget: n.budget })
-            } else if used + request.amount > n.budget {
+            } else if used.saturating_add(request.amount) > n.budget {
                 Some(Violation::InsufficientAuthority {
                     budget: n.budget,
                     spent: used,
@@ -274,6 +305,15 @@ impl<R: MandateResolver> MandateGuard<R> {
             (request.amount > n.max_per_call).then_some(Violation::OverPerCallLimit {
                 max_per_call: n.max_per_call,
             })
+        });
+        let rate = first(&|name, n| {
+            let used = recent.get(name).copied().unwrap_or(0);
+            (n.rate_per_minute > 0 && used.saturating_add(request.amount) > n.rate_per_minute).then_some(
+                Violation::OverRate {
+                    rate_per_minute: n.rate_per_minute,
+                    used,
+                },
+            )
         });
         let service = request.service.as_ref().and_then(|service| {
             first(&|_, n| {
@@ -303,6 +343,7 @@ impl<R: MandateResolver> MandateGuard<R> {
             fail_or_pass("quarantine", "Not quarantined", quarantine.as_ref()),
             fail_or_pass("authority", "Within authority", authority.as_ref()),
             fail_or_pass("per_call", "Within per-request limit", per_call.as_ref()),
+            fail_or_pass("rate", "Within rate limit", rate.as_ref()),
             if request.service.is_some() {
                 fail_or_pass("service", "Service permitted", service.as_ref())
             } else {
@@ -321,7 +362,8 @@ impl<R: MandateResolver> MandateGuard<R> {
             .or(service)
             .or(asset)
             .or(authority)
-            .or(per_call);
+            .or(per_call)
+            .or(rate);
         Decision {
             checks,
             path,
@@ -467,7 +509,7 @@ mod tests {
             .filter(|c| c.status == CheckStatus::Fail)
             .map(|c| c.id)
             .collect();
-        assert_eq!(failed, vec!["authority", "per_call", "service"]);
+        assert_eq!(failed, vec!["authority", "per_call", "rate", "service"]);
     }
 
     #[tokio::test]
@@ -577,6 +619,55 @@ mod tests {
         let guard = MandateGuard::new(resolver);
         let err = guard.check("leaf.mid.root.eth", 10).await.unwrap_err();
         assert_eq!(err.reason, Violation::Expired);
+    }
+
+    #[tokio::test]
+    async fn the_rate_limit_counts_the_last_minute_at_every_hop() {
+        let resolver = three_level_tree();
+        resolver.set(
+            "mid.root.eth",
+            MandateNode {
+                rate_per_minute: 60,
+                ..node(500, Some("root.eth"))
+            },
+        );
+        let guard = MandateGuard::new(resolver);
+        let recent = Spent::from([("mid.root.eth".to_owned(), 50)]);
+        let ok = guard.evaluate_with_rate(&request(10, "inference"), &Spent::new(), &recent, Some(&usdc())).await;
+        assert!(ok.approved());
+        let over = guard.evaluate_with_rate(&request(11, "inference"), &Spent::new(), &recent, Some(&usdc())).await;
+        let v = over.violation.unwrap();
+        assert_eq!(v.node, "mid.root.eth");
+        assert_eq!(v.reason, Violation::OverRate { rate_per_minute: 60, used: 50 });
+    }
+
+    #[tokio::test]
+    async fn a_zero_rate_means_no_rate_limit() {
+        let resolver = three_level_tree();
+        resolver.set("leaf.mid.root.eth", MandateNode { rate_per_minute: 0, ..node(100, Some("mid.root.eth")) });
+        let guard = MandateGuard::new(resolver);
+        let recent = Spent::from([("leaf.mid.root.eth".to_owned(), 1_000_000)]);
+        let d = guard.evaluate_with_rate(&request(10, "inference"), &Spent::new(), &recent, Some(&usdc())).await;
+        assert!(d.approved(), "{:?}", d.violation);
+    }
+
+    struct Failing;
+
+    impl MandateResolver for Failing {
+        async fn resolve(&self, ens_name: &str) -> Result<MandateNode, crate::MandateError> {
+            Err(crate::MandateError::Backend {
+                node: ens_name.to_owned(),
+                source: anyhow::anyhow!("rpc timed out"),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_rpc_failure_is_unavailable_not_unregistered() {
+        let guard = MandateGuard::new(Failing);
+        let err = guard.check("leaf.root.eth", 1).await.unwrap_err();
+        assert_eq!(err.reason.kind(), "unavailable");
+        assert!(err.to_string().contains("rpc timed out"));
     }
 
     #[test]

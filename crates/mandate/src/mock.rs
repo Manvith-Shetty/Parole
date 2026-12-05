@@ -18,16 +18,15 @@ impl MockResolver {
         self.lock().insert(name.into(), node);
     }
 
-    pub fn revoke(&self, name: &str) {
-        if let Some(node) = self.lock().get_mut(name) {
-            node.expires_at = time::OffsetDateTime::UNIX_EPOCH;
-        }
+    pub fn revoke(&self, name: &str) -> bool {
+        self.lock().get_mut(name).map(|node| node.expires_at = time::OffsetDateTime::UNIX_EPOCH).is_some()
     }
 
-    pub fn quarantine(&self, name: &str, reason: Option<&str>) {
-        if let Some(node) = self.lock().get_mut(name) {
-            node.quarantined = reason.and_then(crate::resolver::quarantine_reason);
-        }
+    pub fn quarantine(&self, name: &str, reason: Option<&str>) -> bool {
+        self.lock()
+            .get_mut(name)
+            .map(|node| node.quarantined = reason.and_then(crate::resolver::quarantine_reason))
+            .is_some()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, MandateNode>> {
