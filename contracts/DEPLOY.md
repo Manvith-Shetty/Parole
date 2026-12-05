@@ -1,56 +1,88 @@
-# Deploying the Leash mandate tree (ENSv2 Sepolia)
+# Deploying the Leash contracts
 
-Needs: `SEPOLIA_RPC_URL` + funded `DEPLOYER_KEY` in env (testnet key only —
-never commit; see repo `.env.example`).
+One script, `script/DeployQuarantine.s.sol`, deploys the whole thing on
+Sepolia (chain 11155111) or Ethereum mainnet (chain 1). It picks addresses and
+limits from the chain id (`script/LeashTree.sol`, `_net` and `_policy`).
 
-## 1. Build + unit test (no secrets needed)
+What one broadcast creates, on the production ENSv2 contracts:
+
+- three `UserRegistry` proxies (top, under `root`, under `agent.root`) and one
+  `PermissionedResolver` per name, with every text record seeded at creation
+- `MandateRegistrar`, which mints `agent.root` and `sub.agent.root` and refuses
+  any child that would hold more than its parent
+- a watcher grant on each resolver for the `quarantined` key only
+- `LeashLedger`, which walks the tree on chain and charges every ancestor
+- two `LeashAccount`s (trader on `sub.agent.root`, fixer on `agent.root`) with
+  the Uniswap Trading API proxy, Universal Router 2.1.2 and Permit2 allowlisted,
+  WETH allowlisted, and on mainnet the Chainlink ETH/USD feed for sells
+
+## 1. Build and test (no keys)
 
 ```sh
 cd contracts
 forge build
-forge test            # 8 tests: happy path, bitmap, 5 fail-closed reverts, boundary
+forge test
+forge test --match-contract LeashTreeFork --fork-url https://ethereum-sepolia-rpc.publicnode.com
+forge test --match-contract LeashTreeFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
-## 2. Deploy + seed (one broadcast)
+The fork suite builds a full tree on the live ENSv2 deployment and makes a real
+swap through the Uniswap API proxy on each network.
+
+## 2. Simulate, then deploy
 
 ```sh
-forge script script/DeployMandate.s.sol \
-  --rpc-url "$SEPOLIA_RPC_URL" --private-key "$DEPLOYER_KEY" --broadcast
+export DEPLOYER_KEY=0x...
+export WATCHER_ADDRESS=0x...
+export TRADER_ADDRESS=0x...
+export FIXER_ADDRESS=0x...
+export SUB_SIGNER=0x...
+export AGENT_SIGNER=0x...
+export TREE_VERSION=leash-v2
+
+forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL"
+forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --broadcast --slow
 ```
 
-This deploys, in order: 3 UserRegistry proxies (L1/L2/L3) + 3 per-name
-resolver proxies via the Verifiable Factory → `MandateRegistrar` → grants it
-`ROLE_REGISTRAR|ROLE_RENEW` on all three roots → mints `root` directly →
-wires `setSubregistry` + `setParent` → binds parents + mints `agent`, `sub`
-through the registrar (subset checks live) → seeds the 4 text records per
-name → delegates `ratePerMinute` on the leaf to ops via `authorizeTextRoles`.
+The first command is a dry run that prints the addresses and the gas estimate.
+Mainnet costs about 13.6M gas, around 0.08 ETH at 6 gwei. Sepolia costs almost
+nothing.
 
-Copy the logged `L1/L2/L3/registrar` addresses into `.env` (`LEASH_*`).
+`ROOT_SIGNER`, `AGENT_SIGNER` and `SUB_SIGNER` set the `signer` text record on
+each name. The gateway then only accepts a payment for that name when the
+runner signs it with the matching key (`AGENT_KEYS`). Change `TREE_VERSION` to
+deploy a second tree from the same deployer.
 
-## 3. Verify on-chain (no key needed, any Sepolia RPC)
+The script prints:
 
-- `cast call $L1 'getExpiry(uint256)(uint64)' $(cast keccak root)` → root expiry
-- `cast call $L3 'getResolver(string)(address)' sub` → leaf resolver
-- `cast call $RESOLVER 'text(bytes32,string)(string)' $SUB_NODE budget` → `10000`
-  (`$SUB_NODE` = namehash of `sub.agent.root`; compute with `cast keccak` stepwise
-  or read it from the deploy broadcast log)
-- Explorer: `https://sepolia.etherscan.io/address/<each>` + app.ens.dev
-  (note: tree is standalone under its own registries, not mounted on `.eth` —
-  resolution goes through our reader + direct resolver reads; mounting is future work)
+```
+TopRegistry (holds root)              -> MANDATE_REGISTRY_ADDRESS
+LeashLedger                           -> LEASH_LEDGER
+LeashAccount sub.agent.root (trader)  -> LEASH_ACCOUNT
+```
 
-## 4. Prove the guard reads it live
+and the registries, resolvers, registrar and fixer account.
+
+## 3. Check it from the outside
 
 ```sh
-LEASH_RPC_URL=... LEASH_TOP_REGISTRY=$LEASH_L1_REGISTRY LEASH_LEAF=sub.agent.root \
+cast call $TOP 'getSubregistry(string)(address)' root --rpc-url $ETH_RPC_URL
+cast call $LEDGER 'check(address,uint256,address,address)(uint8,string,string)' \
+  $ACCOUNT 1000000 $USDC $WETH --rpc-url $ETH_RPC_URL
+```
+
+A `0` first value means the trade would pass the mandate.
+
+```sh
+LEASH_RPC_URL=$ETH_RPC_URL LEASH_TOP_REGISTRY=$TOP LEASH_LEAF=sub.agent.root \
   cargo test -p mandate --test live_sepolia -- --ignored --nocapture
 ```
 
-Then run the gateway with `MANDATE_MODE=ens`,
-`MANDATE_REGISTRY_ADDRESS=$LEASH_L1_REGISTRY` (top — reader walks down) and hit `/v1/infer` — plus the
-revoke demo: `cast send $L1 'unregister(uint256)' <root-labelhash>` (or let
-root lapse) and watch the next call block with the root named as blocker.
+Add `LEASH_WATCHER_KEY` to also quarantine and clear the leaf for real (this
+sends two transactions from the watcher).
 
-## 5. Demo order (matches team plan)
+## 4. Revoke
 
-Real paid request first (Manvith's Hedera path), then revoke-root → whole
-tree dark in one transaction, replayed from HCS. Record ≤5 min.
+`cast send $TOP 'unregister(uint256)' $(cast keccak root) --private-key $DEPLOYER_KEY`
+takes the whole tree dark: the gateway refuses every payment and the ledger
+refuses every swap, both naming `root` as the blocker.
