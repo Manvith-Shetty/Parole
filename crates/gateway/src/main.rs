@@ -44,6 +44,10 @@ async fn main() -> Result<()> {
     let receipts = Arc::new(ReceiptLog::default());
 
     let mandate_mode = MandateMode::from_env();
+    anyhow::ensure!(
+        !(cfg.network.contains("mainnet") && mandate_mode == MandateMode::Mock),
+        "refusing to run mock mandates on mainnet; set MANDATE_MODE=ens (or off for an unguarded provider)"
+    );
     let (mandate, mandate_mock) = match mandate_mode {
         MandateMode::Off => (None, None),
         MandateMode::Ens => {
