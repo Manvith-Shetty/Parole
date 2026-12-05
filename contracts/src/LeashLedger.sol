@@ -1,5 +1,7 @@
 pragma solidity ^0.8.20;
 
+import "./EnsText.sol";
+
 interface ILeashRegistry {
     function getSubregistry(string calldata label) external view returns (address);
     function getResolver(string calldata label) external view returns (address);
@@ -118,11 +120,13 @@ contract LeashLedger {
     {
         nodes = new bytes32[](labels.length);
         Level memory lv = Level(TOP_REGISTRY, bytes32(0));
+        bytes memory dns = "";
 
         for (uint256 i = 0; i < labels.length; i++) {
             string memory label = labels[i];
             lv.node = keccak256(abi.encode(lv.node, keccak256(bytes(label))));
             nodes[i] = lv.node;
+            dns = EnsText.prepend(label, dns);
 
             if (address(lv.registry) == address(0)) {
                 return (Reason.NameMissing, _nameAt(labels, i), "no registry at this level", nodes);
@@ -133,11 +137,10 @@ contract LeashLedger {
             }
             address resolver = lv.registry.getResolver(label);
             if (resolver == address(0)) {
-                return (Reason.NameMissing, _nameAt(labels, i), "no resolver", nodes);
+                return (Reason.Expired, _nameAt(labels, i), "expired or revoked", nodes);
             }
 
-            (Reason r, string memory detail) =
-                _checkRecords(ILeashResolver(resolver), lv.node, amount, tokenIn, tokenOut);
+            (Reason r, string memory detail) = _checkRecords(resolver, dns, lv.node, amount, tokenIn, tokenOut);
             if (r != Reason.Ok) return (r, _nameAt(labels, i), detail, nodes);
 
             if (i + 1 < labels.length) {
@@ -147,31 +150,31 @@ contract LeashLedger {
         return (Reason.Ok, "", "", nodes);
     }
 
-    function _checkRecords(ILeashResolver resolver, bytes32 node, uint256 amount, address tokenIn, address tokenOut)
+    function _checkRecords(address resolver, bytes memory dns, bytes32 node, uint256 amount, address tokenIn, address tokenOut)
         internal
         view
         returns (Reason, string memory)
     {
-        string memory q = _trim(resolver.text(node, "quarantined"));
+        string memory q = _trim(EnsText.read(resolver, dns, "quarantined"));
         if (bytes(q).length != 0 && !_eq(q, "0")) {
-            if (!_csvContains(resolver.text(node, "quarantineAllows"), SERVICE)) return (Reason.Quarantined, q);
-            (bool okQ, uint256 qMax) = _parseUint(resolver.text(node, "quarantineSwapMaxPerCall"));
+            if (!_csvContains(EnsText.read(resolver, dns, "quarantineAllows"), SERVICE)) return (Reason.Quarantined, q);
+            (bool okQ, uint256 qMax) = _parseUint(EnsText.read(resolver, dns, "quarantineSwapMaxPerCall"));
             if (!okQ || amount > qMax) return (Reason.Quarantined, q);
         }
 
-        if (!_csvContains(resolver.text(node, "allowedServices"), SERVICE)) {
+        if (!_csvContains(EnsText.read(resolver, dns, "allowedServices"), SERVICE)) {
             return (Reason.ServiceNotAllowed, "swap not in allowedServices");
         }
 
-        string memory assets = resolver.text(node, "allowedAssets");
+        string memory assets = EnsText.read(resolver, dns, "allowedAssets");
         if (!_assetAllowed(assets, tokenIn)) return (Reason.AssetNotAllowed, _assetLabel(tokenIn));
         if (!_assetAllowed(assets, tokenOut)) return (Reason.AssetNotAllowed, _assetLabel(tokenOut));
 
-        (bool okMax, uint256 maxPerCall) = _parseUint(resolver.text(node, "swapMaxPerCall"));
+        (bool okMax, uint256 maxPerCall) = _parseUint(EnsText.read(resolver, dns, "swapMaxPerCall"));
         if (!okMax) return (Reason.BadRecord, "swapMaxPerCall");
         if (amount > maxPerCall) return (Reason.OverMaxPerCall, "swapMaxPerCall");
 
-        (bool okBudget, uint256 budget) = _parseUint(resolver.text(node, "swapBudget"));
+        (bool okBudget, uint256 budget) = _parseUint(EnsText.read(resolver, dns, "swapBudget"));
         if (!okBudget) return (Reason.BadRecord, "swapBudget");
         if (spent[node] + amount > budget) return (Reason.OverBudget, "swapBudget");
 

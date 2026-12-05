@@ -1,0 +1,185 @@
+pragma solidity ^0.8.20;
+
+import "../script/LeashTree.sol";
+
+interface TreeVm {
+    function warp(uint256) external;
+    function prank(address) external;
+}
+
+interface IErc20T {
+    function balanceOf(address) external view returns (uint256);
+    function transfer(address, uint256) external returns (bool);
+    function allowance(address, address) external view returns (uint256);
+}
+
+interface IWethT {
+    function deposit() external payable;
+}
+
+interface ResolveT {
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
+}
+
+contract LeashTreeForkTest is LeashTree {
+    TreeVm internal constant vm = TreeVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    address internal constant TRADER = address(0xA9E47);
+    address internal constant FIXER = address(0xF1C5);
+    address internal constant WATCHER = address(0x7A1E7);
+    address internal constant SIGNER = address(0x516E);
+
+    Net internal n;
+    Policy internal p;
+    Tree internal t;
+    bool internal live;
+
+    function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
+        return 0xf23a6e61;
+    }
+
+    function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata)
+        external
+        pure
+        returns (bytes4)
+    {
+        return 0xbc197c81;
+    }
+
+    receive() external payable {}
+
+    function setUp() public {
+        if (block.chainid != 1 && block.chainid != 11155111) return;
+        live = true;
+        n = _net();
+        p = _policy(n.mainnet);
+        Actors memory a = Actors(address(this), WATCHER, TRADER, FIXER, SIGNER, SIGNER, SIGNER);
+        t = _build(n, p, a, keccak256("fork-test"));
+        _fundUsdc(address(t.traderAccount), 50_000_000);
+    }
+
+    function _fundUsdc(address to, uint256 amount) internal {
+        if (n.mainnet) {
+            vm.prank(0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341);
+        } else {
+            vm.prank(0x3289680dD4d6C10bb19b899729cda5eEF58AEfF1);
+        }
+        IErc20T(n.usdc).transfer(to, amount);
+    }
+
+    function _text(address resolver, string memory name, string memory key) internal view returns (string memory) {
+        return EnsText.read(resolver, EnsText.encode(name), key);
+    }
+
+    function testTreeResolvesLiveRecords() public view {
+        if (!live) return;
+        require(keccak256(bytes(_text(address(t.rSub), "sub.agent.root", "swapBudget"))) == keccak256(bytes(p.swapBudgetSub)), "sub swapBudget");
+        require(keccak256(bytes(_text(address(t.rAgent), "agent.root", "allowedServices"))) == keccak256("inference,compute,ops,swap"), "services");
+        require(keccak256(bytes(_text(address(t.rRoot), "root", "signer"))) == keccak256(bytes(_toHex(SIGNER))), "signer");
+        require(t.top.getSubregistry("root") == address(t.rootReg), "root -> rootReg");
+        require(t.rootReg.getSubregistry("agent") == address(t.agentReg), "agent -> agentReg");
+        require(t.agentReg.getResolver("sub") == address(t.rSub), "sub resolver");
+    }
+
+    function testWatcherCanQuarantineButNotRaiseBudget() public {
+        if (!live) return;
+        bytes memory dns = EnsText.encode("sub.agent.root");
+        vm.prank(WATCHER);
+        t.rSub.setText(dns, "quarantined", "news:abc");
+        require(keccak256(bytes(_text(address(t.rSub), "sub.agent.root", "quarantined"))) == keccak256("news:abc"), "quarantined");
+        vm.prank(WATCHER);
+        (bool ok,) = address(t.rSub).call(abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "swapBudget", "999999999999")));
+        require(!ok, "watcher raised the budget");
+    }
+
+    function testRegistrarRefusesStrangersAndRicherChildren() public {
+        if (!live) return;
+        vm.prank(address(0xBAD));
+        (bool ok,) = address(t.registrar).call(
+            abi.encodeCall(
+                MandateRegistrar.registerChild,
+                (address(t.agentReg), address(t.rootReg), "agent", "evil", address(0xBAD), address(0), 1, uint64(block.timestamp + 1 days))
+            )
+        );
+        require(!ok, "stranger minted");
+        (ok,) = address(t.registrar).call(
+            abi.encodeCall(
+                MandateRegistrar.registerChild,
+                (address(t.agentReg), address(t.rootReg), "agent", "rich", address(this), address(t.rSub), type(uint64).max, uint64(block.timestamp + 1 days))
+            )
+        );
+        require(!ok, "child richer than parent");
+    }
+
+    function testDryRunReadsTheLiveTree() public view {
+        if (!live) return;
+        (LeashLedger.Reason reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
+        require(reason == LeashLedger.Reason.Ok, "dry run ok");
+        (reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000_000_000, n.usdc, n.weth);
+        require(reason == LeashLedger.Reason.OverMaxPerCall, "over max");
+    }
+
+    function testRealBuyThroughTheApiProxy() public {
+        if (!live) return;
+        uint256 amountIn = 1_000_000;
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(address(t.traderAccount), amountIn, uint256(1), abi.encodePacked(n.usdc, uint24(500), n.weth), false, new uint256[](0));
+        bytes memory call_ = abi.encodeWithSignature(
+            "execute(address,address,uint256,bytes,bytes[],uint256)",
+            n.routerApi, n.usdc, amountIn, hex"00", inputs, block.timestamp + 600
+        );
+        vm.prank(TRADER);
+        uint256 got = t.traderAccount.swap(n.apiProxy, n.usdc, n.weth, amountIn, 1, call_);
+        require(got > 0, "no WETH");
+        require(IErc20T(n.usdc).allowance(address(t.traderAccount), n.apiProxy) == 0, "approval left");
+        require(t.ledger.spent(keccak256(abi.encode(bytes32(0), keccak256("root")))) == amountIn, "root charged");
+    }
+
+    function testQuarantineShrinksTradesOnChain() public {
+        if (!live) return;
+        vm.prank(WATCHER);
+        t.rSub.setText(EnsText.encode("sub.agent.root"), "quarantined", "news:pump");
+        (LeashLedger.Reason reason, string memory blocker,) =
+            t.ledger.check(address(t.traderAccount), _parse(p.quarantineSwapMax) + 1, n.usdc, n.weth);
+        require(reason == LeashLedger.Reason.Quarantined, "big trade quarantined");
+        require(keccak256(bytes(blocker)) == keccak256("sub.agent.root"), "blocker");
+        (reason,,) = t.ledger.check(address(t.traderAccount), _parse(p.quarantineSwapMax), n.usdc, n.weth);
+        require(reason == LeashLedger.Reason.Ok, "small trade still allowed");
+    }
+
+    function _sellCall(uint256 amountIn) internal view returns (bytes memory) {
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(address(t.traderAccount), amountIn, uint256(1), abi.encodePacked(n.weth, uint24(500), n.usdc), false, new uint256[](0));
+        return abi.encodeWithSignature(
+            "execute(address,address,uint256,bytes,bytes[],uint256)",
+            n.routerApi, n.weth, amountIn, hex"00", inputs, block.timestamp + 600
+        );
+    }
+
+    function testMainnetSellIsPriceCheckedByChainlink() public {
+        if (!live || !n.mainnet) return;
+        IWethT(n.weth).deposit{value: 0.01 ether}();
+        IErc20T(n.weth).transfer(address(t.traderAccount), 0.01 ether);
+
+        vm.prank(TRADER);
+        uint256 got = t.traderAccount.swap(n.apiProxy, n.weth, n.usdc, 0.0001 ether, 1, _sellCall(0.0001 ether));
+        require(got > 0, "no USDC");
+        uint256 charged = t.ledger.spent(keccak256(abi.encode(bytes32(0), keccak256("root"))));
+        require(charged > 0 && charged <= 1_000_000, "small sell charged at its oracle value");
+
+        vm.prank(TRADER);
+        (bool ok, bytes memory ret) = address(t.traderAccount).call(
+            abi.encodeCall(LeashAccount.swap, (n.apiProxy, n.weth, n.usdc, 0.005 ether, 1, _sellCall(0.005 ether)))
+        );
+        require(!ok, "an oversized sell went through");
+        require(bytes4(ret) == LeashLedger.Refused.selector, "refused by the mandate");
+    }
+
+    function testRevokingRootStopsTrading() public {
+        if (!live) return;
+        t.top.unregister(uint256(keccak256("root")));
+        (LeashLedger.Reason reason, string memory blocker,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
+        require(reason == LeashLedger.Reason.Expired, "revoked");
+        require(keccak256(bytes(blocker)) == keccak256("root"), "root blocks");
+    }
+}

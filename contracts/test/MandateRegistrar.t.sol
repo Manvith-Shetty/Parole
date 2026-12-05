@@ -84,8 +84,9 @@ contract StubResolver {
         records[node][key] = value;
     }
 
-    function text(bytes32 node, string calldata key) external view returns (string memory) {
-        return records[node][key];
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory) {
+        (, string memory key) = abi.decode(data[4:], (bytes32, string));
+        return abi.encode(records[keccak256(name)][key]);
     }
 }
 
@@ -96,7 +97,8 @@ contract MandateRegistrarTest is MandateAsserts {
     MandateRegistrar internal registrar;
 
     address internal constant OWNER = address(0xA11CE);
-    bytes32 internal constant PARENT_NODE = keccak256("parent-node");
+    bytes internal constant PARENT_DNS = hex"056167656e7404726f6f7400";
+    bytes32 internal constant PARENT_NODE = keccak256(PARENT_DNS);
     uint64 internal constant NOW = 1_800_000_000;
 
     function setUp() public {
@@ -112,7 +114,7 @@ contract MandateRegistrarTest is MandateAsserts {
         parentReg.setResolverFor("agent", address(parentResolver));
         parentReg.setSubregistryFor("agent", address(reg));
         parentResolver.setText(PARENT_NODE, "budget", _toString(parentBudget));
-        registrar.bindParent(address(parentReg), "agent", PARENT_NODE);
+        registrar.bindParent(address(parentReg), "agent", PARENT_DNS);
     }
 
     function _toString(uint64 v) internal pure returns (string memory) {
@@ -228,7 +230,7 @@ contract MandateRegistrarTest is MandateAsserts {
         parentReg.setExpiry(uint256(keccak256(bytes("agent"))), NOW + 60 days);
         parentReg.setResolverFor("agent", address(parentResolver));
         parentReg.setSubregistryFor("agent", address(reg));
-        registrar.bindParent(address(parentReg), "agent", PARENT_NODE);
+        registrar.bindParent(address(parentReg), "agent", PARENT_DNS);
         try registrar.registerChild(
             address(reg), address(parentReg), "agent", "sub", OWNER, address(parentResolver), 10_000, NOW + 30 days
         ) {

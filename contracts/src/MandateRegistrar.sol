@@ -1,5 +1,7 @@
 pragma solidity ^0.8.20;
 
+import "./EnsText.sol";
+
 interface IENSRegistry {
     function register(
         string calldata label,
@@ -14,10 +16,6 @@ interface IENSRegistry {
     function getExpiry(uint256 anyId) external view returns (uint64);
     function getResolver(string calldata label) external view returns (address);
     function getSubregistry(string calldata label) external view returns (address);
-}
-
-interface IENSResolver {
-    function text(bytes32 node, string calldata key) external view returns (string memory);
 }
 
 contract MandateRegistrar {
@@ -38,12 +36,12 @@ contract MandateRegistrar {
 
     address public owner;
 
-    mapping(address => mapping(uint256 => bytes32)) public parentNodeFor;
+    mapping(address => mapping(uint256 => bytes)) public parentNameFor;
     mapping(address => bool) public minters;
 
     event MinterSet(address indexed minter, bool allowed);
     event OwnershipTransferred(address indexed next);
-    event ParentBound(address indexed parentRegistry, uint256 indexed parentLabelhash, bytes32 parentNode);
+    event ParentBound(address indexed parentRegistry, uint256 indexed parentLabelhash, bytes parentName);
     event MandateRegistered(
         address indexed targetRegistry,
         string label,
@@ -87,13 +85,13 @@ contract MandateRegistrar {
         emit OwnershipTransferred(next);
     }
 
-    function bindParent(address parentRegistry, string calldata parentLabel, bytes32 parentNode)
+    function bindParent(address parentRegistry, string calldata parentLabel, bytes calldata parentName)
         external
         onlyOwner
     {
         uint256 labelhash = uint256(keccak256(bytes(parentLabel)));
-        parentNodeFor[parentRegistry][labelhash] = parentNode;
-        emit ParentBound(parentRegistry, labelhash, parentNode);
+        parentNameFor[parentRegistry][labelhash] = parentName;
+        emit ParentBound(parentRegistry, labelhash, parentName);
     }
 
     function registerChild(
@@ -108,8 +106,8 @@ contract MandateRegistrar {
     ) external returns (uint256 tokenId) {
         if (msg.sender != owner && !minters[msg.sender]) revert NotMinter();
         uint256 parentLabelhash = uint256(keccak256(bytes(parentLabel)));
-        bytes32 parentNode = parentNodeFor[parentRegistry][parentLabelhash];
-        if (parentNode == bytes32(0)) revert ParentNotBound();
+        bytes memory parentName = parentNameFor[parentRegistry][parentLabelhash];
+        if (parentName.length == 0) revert ParentNotBound();
 
         uint64 parentExpiry = IENSRegistry(parentRegistry).getExpiry(parentLabelhash);
         if (parentExpiry <= uint64(block.timestamp)) revert ParentExpired();
@@ -122,7 +120,7 @@ contract MandateRegistrar {
 
         address parentResolver = IENSRegistry(parentRegistry).getResolver(parentLabel);
         if (parentResolver == address(0)) revert ParentResolverUnset();
-        uint64 parentBudget = _parseBudget(IENSResolver(parentResolver).text(parentNode, "budget"));
+        uint64 parentBudget = _parseBudget(EnsText.read(parentResolver, parentName, "budget"));
         if (budget > parentBudget) revert BudgetExceedsParent(budget, parentBudget);
 
         if (IENSRegistry(targetRegistry).getStatus(uint256(keccak256(bytes(label)))) != STATUS_AVAILABLE) {

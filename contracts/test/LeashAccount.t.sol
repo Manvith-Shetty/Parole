@@ -43,8 +43,16 @@ contract TextResolver {
         records[node][key] = value;
     }
 
-    function text(bytes32 node, string calldata key) external view returns (string memory) {
-        return records[node][key];
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory) {
+        (, string memory key) = abi.decode(data[4:], (bytes32, string));
+        return abi.encode(records[_namehash(name, 0)][key]);
+    }
+
+    function _namehash(bytes calldata name, uint256 at) internal pure returns (bytes32) {
+        uint256 len = uint8(name[at]);
+        if (len == 0) return bytes32(0);
+        bytes32 parent = _namehash(name, at + 1 + len);
+        return keccak256(abi.encode(parent, keccak256(name[at + 1:at + 1 + len])));
     }
 }
 
