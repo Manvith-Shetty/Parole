@@ -7,7 +7,8 @@ limits from the chain id (`script/ParoleTree.sol`, `_net` and `_policy`).
 What one broadcast creates, on the production ENSv2 contracts:
 
 - three `UserRegistry` proxies (top, under `root`, under `agent.root`) and one
-  `PermissionedResolver` per name, with every text record seeded at creation
+  `PermissionedResolver` per name, with all 14 text records seeded at creation
+  (the mandate keys, `description` and an ENSIP-26 `agent-context` record)
 - `MandateRegistrar`, which mints `agent.root` and `sub.agent.root` and refuses
   any child that would hold more than its parent
 - a watcher grant on each resolver for the `quarantined` key only
@@ -26,8 +27,15 @@ forge test --match-contract ParoleTreeFork --fork-url https://ethereum-sepolia-r
 forge test --match-contract ParoleTreeFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
-The fork suite builds a full tree on the live ENSv2 deployment and makes a real
-swap through the Uniswap API proxy on each network.
+Plain `forge test` runs the unit tests (41 passed in the last run) and reports
+the 10 fork tests as skipped. The fork suite needs `--fork-url`: it builds a
+full tree on a fork of the ENSv2 deployment and makes a real swap through the
+Uniswap API proxy on a fork of each network. Last run: 10 of 10 on a mainnet
+fork, and 9 passed plus 1 skipped on a Sepolia fork (the mainnet-only
+Chainlink sell test).
+
+Nothing from this event has been deployed on a live network yet. The steps
+below are how to do it.
 
 ## 2. Simulate, then deploy
 
@@ -44,8 +52,10 @@ keystore, and `--ledger` signs on a hardware wallet. The deploying account owns
 the tree, so use the same wallet you connect in the dashboard.
 
 The first command is a dry run that prints the addresses and the gas estimate.
-Mainnet costs about 13.6M gas, around 0.08 ETH at 6 gwei. Sepolia costs almost
-nothing.
+On a mainnet fork the dry run is 35 transactions and about 15.0M gas. That is
+forge's padded estimate; the unpadded figure is about 11.5M. At 6 gwei that is
+about 0.09 ETH padded, or about 0.07 ETH unpadded. Check the gas price on the
+day, since the ETH cost moves with it. Sepolia costs almost nothing.
 
 The watcher, trader and fixer default to the deploying account and the
 `signer` records start empty. After the runner starts, the dashboard's Wallets

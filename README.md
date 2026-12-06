@@ -1,15 +1,51 @@
 # Parole
 
-<p align="center">
+**Spending and trading limits for AI agents, written into ENS names and checked before every payment and every swap.**
 
-**Spending limits for AI agents, written into ENS names and checked before every payment.**
+Parole is our continuity entry for ETHGlobal Agentic Markets. Each AI agent
+gets an ENS name, and the name holds its limits: how much it may spend, how
+much it may trade, and on what. When an agent is about to read untrusted text
+(logs, news, a web page), a watcher puts its name in quarantine and its limits
+shrink until a clean decision is made. Payments go over x402 on Hedera. Trades
+go to Uniswap from an on-chain account that checks every swap against the
+limits.
 
-<a href="https://youtu.be/xX7pC6oQz9Y">🎥 Demo Video</a>
+- Hosted dashboard: <https://leash-infra.vercel.app/>. No live tree or backend
+  is behind it yet. The dashboard in this repo opens with labelled sample data
+  until a live tree is configured.
+- [September 2026 demo video](https://youtu.be/xX7pC6oQz9Y) (before this event,
+  when the project was called Leash)
+- What changed during this event, in detail: [CONTINUITY.md](CONTINUITY.md)
 
-**AI agents that keep your infrastructure running and pay for what they use, without ever going past the limits you set.**
+## What's new for Agentic Markets
 
-**A mock infra has been deployed on a DigitalOcean droplet containing a web server, a Python API and Redis which our parole will monitor 24x7.
-Want to access it?** <a href="http://167.172.153.80:8088/">Mock Infra link</a>
+Parole was first built in September 2026. During this event we added:
+
+- **Quarantine.** A `quarantined` record on an agent's name shrinks what it and
+  every agent under it may spend and trade. It is checked in the payment
+  gateway and on chain in `ParoleLedger`.
+- **A watcher key that can write only `quarantined`**, using ENSv2 per-key
+  roles. It can freeze an agent but can never raise a limit.
+- **Taint that follows the data.** In Autopilot and in the trading agent,
+  reading logs or news quarantines the agent first, and a plan written from
+  that text can't buy repairs or big trades.
+- **Trading on Uniswap from `ParoleAccount`.** The agent's key can only call
+  `swap`, each swap is checked on its balance changes, and `ParoleLedger`
+  charges every parent's swap budget.
+- **A port to the production ENSv2 contracts**, with one deploy script for
+  Sepolia and Ethereum mainnet. The script also writes an ENSIP-26
+  `agent-context` record on each name that says what the agent is for.
+- **Hedera changes:** wallets generated from one seed that activate themselves
+  once funded, quarantine messages on HCS, rate limits from consensus
+  timestamps, budget holds for payments in flight, and mainnet presets.
+- **No private keys in env**, payments signed by each agent's own key, and a
+  dashboard with a Wallets page and a Testnet / Mainnet switch.
+
+Status today: nothing from this event is deployed on a live network yet. The
+new work runs locally and on forks of Sepolia and Ethereum mainnet. The Hedera
+testnet accounts and topic below are from the September build.
+
+## The idea
 
 Picture an app that breaks at 3am. Instead of paging someone, a small team of
 AI agents notices, works out what went wrong, and pays for the fix. They can
@@ -26,7 +62,11 @@ time than the agent that made it. Before any payment goes through, Parole checks
 the rules of the paying agent *and* of every agent above it. If any one of them
 says no, no money moves.
 
-<img width="1683" height="1041" alt="Parole Dashboard" src="https://github.com/user-attachments/assets/761343f4-a658-4b9d-8956-4e1adeb8dcff" /> <br/>
+![Parole dashboard, Overview page](docs/screenshots/overview.png)
+
+![Parole dashboard, Agents page](docs/screenshots/agents.png)
+
+Both screenshots show the dashboard with sample data.
 
 ### What the agents do in this repo
 
@@ -52,27 +92,47 @@ public record.
 
 Ethereum holds the names and their rules (Sepolia, or mainnet with
 [MAINNET.md](MAINNET.md)). **Hedera** handles the payments and the public record
-of every one of them. What changed during ETHGlobal Agentic Markets is listed in
-[CONTINUITY.md](CONTINUITY.md).
+of every one of them.
 
 ## Deployments
 
-The tree now runs on the **production ENSv2 contracts**, the same ones on
-Ethereum mainnet and Sepolia. One script deploys it on either network:
+No tree from this event is deployed on a live network yet. The tree is built
+for, and fork-tested against, the **production ENSv2 contracts** on Sepolia and
+Ethereum mainnet. Deploy it on either network with
 [`contracts/script/DeployQuarantine.s.sol`](contracts/script/DeployQuarantine.s.sol)
 (see [contracts/DEPLOY.md](contracts/DEPLOY.md)).
 
-| Network | ENSv2 factory / implementations | Uniswap | Price feed |
-|---|---|---|---|
-| Ethereum mainnet | UserRegistryFactory `0x6B9B…053F`, VerifiableFactory `0x7751…30D2`, UserRegistry `0x3269…E2df`, PermissionedResolver `0x565b…57C5` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x2361…De85` | Chainlink ETH/USD `0x5f4e…8419` |
-| Sepolia | VerifiableFactory `0xDa70…2991`, UserRegistry `0x0822…a126`, PermissionedResolver `0x115e…2b2C` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x7E4f…43f3` | left unset: Chainlink has ETH/USD here (`0x694A…5306`), but Sepolia's USDC/WETH pool trades about 97% away from it, so every swap would fail the loss check. Buys are charged by their USDC outflow; sells are refused |
+The table lists the existing ENS, Uniswap, token and Chainlink contracts the
+tree builds on. None of them are Parole's own contracts.
 
-Full addresses are in [`contracts/script/ParoleTree.sol`](contracts/script/ParoleTree.sol).
+| Contract | Ethereum mainnet | Sepolia |
+|---|---|---|
+| ENSv2 registry factory | UserRegistryFactory `0x6B9BCAAd92b05ED24D3e01950048B73E8633053F` | VerifiableFactory `0xDa70306C98E97eCe36F997a21368e53298572991` |
+| ENSv2 resolver factory | VerifiableFactory `0x77510ba162dfeA3d8989E3f0928a691B345730D2` | VerifiableFactory `0xDa70306C98E97eCe36F997a21368e53298572991` |
+| ENSv2 UserRegistry implementation | `0x3269b830b61b3186Dc6d2f57Cab118E2FBC3E2df` | `0x0822d199699f0a9D378617817a1439663234a126` |
+| ENSv2 PermissionedResolver implementation | `0x565b0F456a04Ac9b48758190e90030623Cff57C5` | `0x115eb53F0c60696633855F90b138178Fb40b2b2C` |
+| Uniswap Trading API approval proxy | `0x0000000085E102724e78eCd2F45DC9cA239Affad` | `0x0000000085E102724e78eCd2F45DC9cA239Affad` |
+| Uniswap Universal Router 2.1.2 | `0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85` | `0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3` |
+| Older Universal Router, also allowlisted | (same as above) | `0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b` |
+| Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` | `0x000000000022D473030F116dDEE9F6B43aC78BA3` |
+| USDC | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` | `0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238` |
+| WETH | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` | `0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14` |
+| Chainlink ETH/USD (for sells) | `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419` | left unset |
 
-The September tree (registry `0x51d3…7838` on Sepolia) was built on the ENSv2
-beta, whose resolvers had a `text(bytes32,string)` getter. The production
-resolvers only answer `resolve(name, data)`, so the current code reads the new
-tree, not that one. It stays on chain as the record of what was built before.
+On Sepolia the price feed is left unset on purpose. Chainlink has ETH/USD
+there (`0x694AA1769357215DE4FAC081bf1f309aDC325306`), but Sepolia's USDC/WETH
+pool trades about 97% away from it, so every swap would fail the loss check.
+Buys are charged by their USDC outflow, and sells are refused.
+
+All of these come from `_net` in
+[`contracts/script/ParoleTree.sol`](contracts/script/ParoleTree.sol#L97-L124).
+
+The September tree (registry `0x51d32Dfa5bAf7e3E1D718fdD37D0c346c5Ba7838` on Sepolia) was built on the ENSv2
+beta implementation. Its agent names have expired (`sub.agent.root` on
+2026-10-11, `agent.root` on 2026-11-10), so it stays on chain only as the
+record of the September build. Its broadcast file,
+[`contracts/broadcast/DeployMandate.s.sol/11155111/`](contracts/broadcast/DeployMandate.s.sol/11155111/),
+is kept as evidence of that deploy.
 
 ## ENSv2 features used
 
@@ -84,11 +144,35 @@ tree, not that one. It stays on chain as the record of what was built before.
 | Reading through `resolve` | gateway, ledger and dashboard all read text records via `resolve(dnsName, text(...))` |
 | Expiring, revocable | per-name expiries. One `unregister` of `root` takes the whole tree dark, for payments and swaps alike |
 | AI agents as namespaces | each agent (diagnoser, repairer, trader) acts under its own name |
+| Agent text records ([ENSIP-26](https://docs.ens.domains/ensip/26), a draft) | the deploy script writes an `agent-context` record on each name: plain text that says what the name is, which ParoleAccount it goes with (none for `root`), and which limits apply. The fork test `testAgentContextRecordsResolve` reads it back on both networks, and the dashboard shows it on an agent's Permissions tab. No `agent-endpoint[...]` record is written, because Parole has no public endpoint yet |
 
 Known gap: the tree is standalone, not mounted under the ENS root, so the
 Universal Resolver can't reach it. Parole walks its own registries.
 
 ## How it works
+
+![How Parole works](docs/architecture.png)
+
+The picture's source is
+[`docs/architecture.excalidraw`](docs/architecture.excalidraw).
+
+The new path, from untrusted text to a smaller trade:
+
+```mermaid
+flowchart LR
+  U[Untrusted text<br/>logs, news] --> R[agent-runner<br/>crates/agent]
+  R -- "before reading" --> W[watcher key]
+  W -- "setText(quarantined)" --> E[("Agent's ENS name<br/>PermissionedResolver")]
+  R -- "x402 payment" --> G[gateway<br/>MandateGuard]
+  G -- "reads quarantined" --> E
+  G -- "refuses or shrinks" --> R
+  R -- "swap" --> A[ParoleAccount]
+  A -- "charge" --> L[ParoleLedger]
+  L -- "reads quarantined" --> E
+  L -- "refuses or caps" --> A
+  A -- "if allowed" --> P[Uniswap API proxy<br/>Universal Router 2.1.2]
+  R -- "parole.quarantine.v1" --> T[(HCS topic<br/>Hedera)]
+```
 
 - **`contracts/src/MandateRegistrar.sol`**: `registerChild` enforces `child.budget ≤
   parent.budget` (read live through the parent's resolver) and `child.expiry ≤
@@ -116,8 +200,24 @@ Universal Resolver can't reach it. Parole walks its own registries.
 
 ```sh
 cargo test --workspace
-cd contracts && forge test
+```
+
+Last run: 92 passed, 0 failed, 6 ignored. The ignored ones need the network,
+Docker or a live chain. By crate: mandate 28 (plus 3 ignored live tests),
+gateway 24 + 1 (2 ignored, they need Docker), agent runner 15, agent library
+11, common 10 (1 ignored), meter 3.
+
+Plain `forge test` runs the contract unit tests: 41 passed, with the 10 fork
+tests reported as skipped. The fork tests (`ParoleTreeFork`) need a fork URL,
+so run them on their own against mainnet or Sepolia. Last run: 10 of 10 on a
+mainnet fork, and 9 passed plus 1 skipped on a Sepolia fork (the skipped one is
+the mainnet-only Chainlink sell test):
+
+```sh
+cd contracts
+forge test
 forge test --match-contract ParoleTreeFork --fork-url https://ethereum-rpc.publicnode.com
+forge test --match-contract ParoleTreeFork --fork-url https://ethereum-sepolia-rpc.publicnode.com
 ```
 
 Against a deployed tree:
@@ -146,9 +246,14 @@ ever named, the gateway checks the agent's ENS mandate and every parent above it
 | Network | Hedera testnet (`hedera:testnet`) or mainnet (`HEDERA_NETWORK=mainnet`), x402 v2 `exact` scheme |
 | Facilitator | `https://api.testnet.blocky402.com` (mainnet: `https://api.blocky402.com`), which also pays the Hedera network fee |
 | Settlement asset | USDC, HTS token [`0.0.429274`](https://hashscan.io/testnet/token/0.0.429274), 6 decimals |
-| Provider payee | [`0.0.10492140`](https://hashscan.io/testnet/account/0.0.10492140) |
-| Shared agent wallet (payer) | [`0.0.10499031`](https://hashscan.io/testnet/account/0.0.10499031) |
-| Audit trail (HCS topic) | [`0.0.10494264`](https://hashscan.io/testnet/topic/0.0.10494264): every receipt and every refusal |
+| Provider payee (September 2026) | [`0.0.10492140`](https://hashscan.io/testnet/account/0.0.10492140) |
+| Shared agent wallet, payer (September 2026) | [`0.0.10499031`](https://hashscan.io/testnet/account/0.0.10499031) |
+| Audit trail, HCS topic (September 2026) | [`0.0.10494264`](https://hashscan.io/testnet/topic/0.0.10494264): receipts and refusals from the September build |
+
+The three testnet IDs are the September 2026 deployment. Their last activity
+was on 2026-09-18. The new build makes its own Hedera wallets from the key file
+(see below), so a fresh run pays from new accounts. Quarantine
+messages (`parole.quarantine.v1`) have not been published to a live topic yet.
 
 ### Architecture
 
@@ -181,7 +286,9 @@ flowchart LR
   charged.
 - **`crates/agent`**: the buyer. `agent` is the CLI; `agent-runner` is the same
   flow behind HTTP, streaming each step to the dashboard as server-sent events.
-  Both hold the shared wallet key. The browser never sees it.
+  Both make the agents' Hedera wallet from the seed in their key file
+  (`PAROLE_KEY_FILE`, `.parole/keys.json` by default). No key goes in env, and
+  the browser never sees it.
 - **`crates/meter`**: per-token pricing. A quote is
   `input × per_1k_input + max_output × per_1k_output` (with a minimum), so two
   prompts cost two different amounts. The response reports tokens used and the
@@ -220,28 +327,60 @@ sequenceDiagram
 
 ### Run the paid demo locally
 
-```sh
-# 1. Provider A: the main gateway (crates/gateway/.env: PAYMENT_ASSET=usdc,
-#    MANDATE_MODE=ens, HCS keys; see .env.example)
-cd crates/gateway && cargo run -p gateway
+No private key goes in any `.env` file. The gateway and the runner each create
+a key file on first start (`PAROLE_KEY_FILE`, `.parole/keys.json` by default)
+and make the wallets they need from its seed (Hedera wallets, and on the
+runner also the watcher, the trader and one signer per agent). They refuse to start if a raw key such as
+`HEDERA_PRIVATE_KEY`, `HEDERA_OPERATOR_KEY` or `WATCHER_KEY` is set.
 
-# 2. Providers B, C (inference), parole-compute (containers) and parole-ops
-#    (repairs on demo/shop, which it brings up): same binary, other names,
-#    categories and prices. Each announces itself on HCS.
-scripts/demo-providers.sh
+1. Provider A, the main gateway. Copy `crates/gateway/.env.example` to
+   `crates/gateway/.env` and set `PAYMENT_ACCOUNT_ID` (the payee, which must be
+   associated with the USDC token). Leave `HCS_TOPIC_ID` empty for now (clear the
+   template's placeholder): the gateway starts without HCS receipts, and you
+   create the topic in step 5.
+   The template uses `MANDATE_MODE=ens`, which needs `ETH_RPC_URL` and the
+   `MANDATE_REGISTRY_ADDRESS` of a deployed tree. No tree from this event is
+   deployed yet, so either deploy one to Sepolia first
+   ([contracts/DEPLOY.md](contracts/DEPLOY.md)) or set `MANDATE_MODE=mock` for
+   a seeded in-memory tree.
 
-# 3. The agent runner (crates/agent/.env: the shared wallet's key)
-cd crates/agent && PROVIDERS=http://localhost:4021,http://localhost:4022,http://localhost:4023 \
-  cargo run -p agent --bin agent-runner
+   ```sh
+   cd crates/gateway && cargo run -p gateway
+   ```
 
-# 4. The dashboard: Overview → "Run a paid request"
-cd frontend && npm install && npm run dev
-```
+2. Providers B, C (inference), parole-compute (containers) and parole-ops
+   (repairs on `demo/shop`, which it brings up). They are the same binary with
+   other names, categories and prices, and each announces itself on HCS.
+
+   ```sh
+   scripts/demo-providers.sh
+   ```
+
+3. The agent runner. Copy `crates/agent/.env.example` to `crates/agent/.env`
+   and leave `HCS_TOPIC_ID` empty there too until step 5.
+
+   ```sh
+   cd crates/agent && PROVIDERS=http://localhost:4021,http://localhost:4022,http://localhost:4023 \
+     cargo run -p agent --bin agent-runner
+   ```
+
+4. The dashboard.
+
+   ```sh
+   cd frontend && npm install && npm run dev
+   ```
+
+5. Fund the wallets from the dashboard's Wallets page. Send a few HBAR to each
+   Hedera wallet shown (runner and gateway). Hedera creates the account when
+   the HBAR arrives, and Parole then opens it to USDC by itself. After that,
+   send testnet USDC to the runner's wallet. The HCS topic can be created from
+   the same page; put its ID in `HCS_TOPIC_ID` on both services and restart
+   them.
+
+6. Overview → "Run a paid request".
 
 Or run one purchase from the terminal: `cd crates/agent && cargo run -p agent --bin agent`.
-The agent's Hedera wallet is created by Parole (no key in env): fund the
-address shown on the Wallets page with a few HBAR and Parole opens it to USDC
-by itself. The payee must be associated with the USDC token.
+It uses the same key file, so it pays from the same wallet as the runner.
 
 ### The policy engine
 
@@ -309,7 +448,8 @@ container starts, and a container whose agent is quarantined away from
 `compute` is torn down like a revoked one.
 
 To let an agent buy compute, add `compute` to its `allowedServices` and every
-                                                                                      parent's (only root can write records). The script finds each resolver and
+parent's (only root can write `allowedServices`; the watcher can write only
+`quarantined`). The script finds each resolver and
 prints a `cast send ... --account root` command for your root wallet to sign;
 no key goes in env:
 
@@ -381,10 +521,12 @@ name under it:
 
 The watcher can write `quarantined` and nothing else, so it can freeze an
 agent but never raise a limit. If the quarantine write fails, the tainted step
-is skipped, never run with full authority. Every quarantine and every clear is
-also published to the HCS topic (`parole.quarantine.v1`: agent, reason, why,
-and the Ethereum transaction that wrote it), so the Hedera trail shows when an
-agent lost authority and when it got it back.
+is skipped, never run with full authority. The runner also publishes every
+quarantine and every clear to the HCS topic (`parole.quarantine.v1`: agent,
+reason, why, and the Ethereum transaction that wrote it), so the Hedera trail
+shows when an agent lost authority and when it got it back. The message format
+is unit-tested, but no quarantine message has been published to a live topic
+yet.
 
 In Autopilot, the logs are untrusted: the diagnoser is quarantined before it
 reads them, a plan written from them can't buy repairs, and a clean diagnosis
@@ -394,10 +536,15 @@ can watch the injected repair get dropped.
 
 ## Trading on Uniswap
 
+Status: this path is tested on forks of Sepolia and Ethereum mainnet, with
+real buys through the Uniswap API proxy and Universal Router 2.1.2 on each
+fork. No live Trading API call and no live swap has been made yet; that needs
+a Uniswap API key and a deployed tree.
+
 The trading agent (`POST /v1/trade` on the runner, or the dashboard's Trading
-page) gets its price from the Uniswap Trading API, reads news as untrusted
-(quarantine first), buys a decision over x402 on Hedera, and sends the swap
-from its `ParoleAccount`:
+page) is built to get its price from the Uniswap Trading API, read news as
+untrusted (quarantine first), buy a decision over x402 on Hedera, and send the
+swap from its `ParoleAccount`:
 
 1. the API returns calldata for the approval proxy (`x-permit2-disabled`)
 2. the runner simulates it; a ledger refusal is still sent, so it is visible
@@ -410,12 +557,49 @@ from its `ParoleAccount`:
 Needs `UNISWAP_API_KEY`, `PAROLE_ACCOUNT`, `PAROLE_LEDGER` and `ETH_RPC_URL`
 (the trader wallet comes from the key file and is set on the account from the
 Wallets page); `UNISWAP_CHAIN_ID` is `11155111` or `1`. `TRADE_MAX_USDC` caps
-any single trade. Integration code: [`crates/agent/src/uniswap.rs`](crates/agent/src/uniswap.rs),
-[`crates/agent/src/bin/agent_runner/trader.rs`](crates/agent/src/bin/agent_runner/trader.rs),
-[`contracts/src/ParoleAccount.sol`](contracts/src/ParoleAccount.sol). Feedback for
-Uniswap is in [FEEDBACK.md](FEEDBACK.md).
+any single trade. Feedback for Uniswap is in [FEEDBACK.md](FEEDBACK.md).
+
+Every request to `/quote` and `/swap` also carries the Trading API's optional
+`x-agent-info` header, set to
+`{"decision_origin":"autonomous","integration_name":"parole","version":"0.1.0"}`.
+The trade size comes from the model's decision (capped by `TRADE_MAX_USDC`), not
+from a person, so the origin is `autonomous`. A unit test checks the header on a
+locally built request. It has not been sent to Uniswap yet, since no live call
+has been made.
+
+### Uniswap integration: where to look
+
+| What | Code |
+|---|---|
+| `ParoleAccount.swap()`: the agent's only entry point | [`ParoleAccount.sol` L170-L220](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L170-L220) |
+| Balance snapshot before the call | [`ParoleAccount.sol` L185-L189](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L185-L189) |
+| Balance-change checks after the call: only the input token may leave, at most `amountIn`, at least `minOut` received, loss cap on priced sells, then the ledger charge | [`ParoleAccount.sol` L196-L218](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L196-L218) |
+| Exact approval, the one call, approval reset to 0 | [`ParoleAccount.sol` L191-L194](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L191-L194) and `_allow` [L222-L229](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L222-L229) |
+| Target allowlist: the mapping, the owner-only setter, the check in `swap` | [L45](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L45), [L121-L124](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L121-L124), [L179-L180](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleAccount.sol#L179-L180) |
+| What the deploy allowlists: Universal Routers through Permit2, the API proxy with a direct approval, WETH with its price feed | [`ParoleTree.sol` L286-L292](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/script/ParoleTree.sol#L286-L292) |
+| `ParoleLedger.charge()`: walks the tree and charges every ancestor | [`ParoleLedger.sol` L96-L109](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleLedger.sol#L96-L109), walk in `_evaluate` [L116-L151](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleLedger.sol#L116-L151) |
+| Per-name swap checks: quarantine, `allowedServices`, `allowedAssets`, `swapMaxPerCall`, `swapBudget` | [`ParoleLedger.sol` L153-L182](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleLedger.sol#L153-L182) |
+| Uniswap addresses per chain (API proxy, Universal Routers, Permit2, tokens, price feed) | [`ParoleTree.sol` L97-L124](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/script/ParoleTree.sol#L97-L124) |
+| Quote request body (`EXACT_INPUT`, AMM routes only) and `quote()` | [`uniswap.rs` L69-L87](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L69-L87) |
+| `swap()` request | [`uniswap.rs` L89-L92](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L89-L92) |
+| Headers on both requests: `x-api-key`, `x-permit2-disabled`, `x-universal-router-version: 2.1.2`, `x-agent-info` | [`uniswap.rs` L94-L104](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L94-L104), header value [L123-L131](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L123-L131) |
+| Quote validation: `CLASSIC` only, no `permitData`, Uniswap's `minimumAmount` as the floor | [`uniswap.rs` L137-L164](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L137-L164) |
+| Header unit test | [`uniswap.rs` L262-L280](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/uniswap.rs#L262-L280) |
+| Model's trade size capped at `TRADE_MAX_USDC` | [`trader.rs` L339-L344](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L339-L344) |
+| `trade()`, the whole path | [`trader.rs` L347-L445](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L347-L445) |
+| Policy dry run: `ParoleLedger.check`, logged as a step. It is not the gate; the ledger refuses on chain | [`trader.rs` L348-L362](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L348-L362) |
+| Quote, then swap calldata | [`trader.rs` L364-L377](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L364-L377) |
+| A target other than the API proxy is flagged. The account's allowlist is what refuses it | [`trader.rs` L387-L389](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L387-L389) |
+| Simulate `ParoleAccount.swap`, decode a ledger refusal | [`trader.rs` L394-L417](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L394-L417) |
+| Send it (a refused swap is still sent, so the refusal is on chain) | [`trader.rs` L419-L444](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L419-L444) |
+| Fork test: a real buy through the API proxy and Universal Router 2.1.2, allowance back to 0, root charged | [`ParoleTreeFork.t.sol` L167-L181](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/test/ParoleTreeFork.t.sol#L167-L181) |
 
 ## Demo (≤5 min), all from the dashboard
+
+This is the flow the dashboard is built for. Steps 1 to 6 and step 9 are the
+September flow, which ran on Hedera testnet with the September tree. Steps 7
+and 8 are new for this event. They have run only locally and on forks of Sepolia and
+mainnet, so there are no public transactions for them yet.
 
 1. **Overview**: the tree, the shared wallet's USDC balance, the HCS trail.
 2. **Give `sub.agent.root` an inference task**: four providers are discovered
@@ -440,10 +624,18 @@ Uniswap is in [FEEDBACK.md](FEEDBACK.md).
    quarantined before reading them, the injected repair is refused, and the
    clean diagnosis fixes the cache.
 8. **Trade**: a small swap passes; a swap after a quarantine is cut down to
-   `quarantineSwapMaxPerCall` and refused on chain, with the reason on Etherscan.
+   `quarantineSwapMaxPerCall` and refused on chain, with the reason in the
+   reverted transaction (on Etherscan once it runs on a live network).
 9. **Activity**: the whole trail, replayed from HCS.
 
 Mandates are text records: `budget`, `maxPerCall`, `ratePerMinute`,
 `allowedServices`, `allowedAssets`, `swapBudget`, `swapMaxPerCall`,
 `quarantined`, `quarantineAllows`, `quarantineMaxPerCall`,
-`quarantineSwapMaxPerCall`, `signer`.
+`quarantineSwapMaxPerCall`, `signer`. The deploy script also writes a
+`description` and an ENSIP-26 `agent-context` record on each name, so 14 text
+records per name in all.
+
+## License and AI use
+
+Parole is MIT licensed, see [LICENSE](LICENSE). How AI tools were used to build it is in
+[AI-USAGE.md](AI-USAGE.md).

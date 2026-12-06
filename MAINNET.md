@@ -9,11 +9,12 @@ Parole spans two mainnets:
 | Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`) |
 | Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines and announcements |
 
-Checked on a local fork of Ethereum mainnet: the fork test suite (8 of 8, plus the watcher-swap test), a
+Checked on a local fork of Ethereum mainnet: the fork test suite (10 of 10), a
 full broadcast of the deploy script, the Rust guard and watcher against that
 tree, the gateway in mainnet mode (unsigned and wrongly signed payments
 refused, a signed one gets a 402 for mainnet USDC with Blocky402's mainnet fee
-payer), and the dashboard reading every record. The same fork run covered the
+payer), and the dashboard reading every record (that run was before the
+`agent-context` record was added). The same fork run covered the
 key-free setup: deploy with no private key in env, then one "Authorize" from
 the Wallets page. Nothing has been broadcast to the real mainnet. That step
 needs your wallet and your money.
@@ -29,7 +30,7 @@ services refuse to start if `HEDERA_PRIVATE_KEY`, `HEDERA_OPERATOR_KEY`,
 
 | Wallet | Who holds it | Funds |
 | --- | --- | --- |
-| root | your browser wallet | about 0.1 ETH for the deploy (about 13.6M gas) plus a few approvals |
+| root | your browser wallet | about 0.1 ETH for the deploy (about 15.0M gas padded, 11.5M expected, 35 transactions) plus a few approvals |
 | watcher | Parole key file | 0.005 ETH, sent from the Wallets page. It can only write `quarantined` |
 | trader | Parole key file | 0.01 ETH, sent from the Wallets page |
 | signer per agent | Parole key file | none |
@@ -98,6 +99,11 @@ Mainnet limits written by the script (USDC, 6 decimals):
 
 Raise any of them later with `setText` from root. A child can never be minted
 with more budget than its parent.
+
+Each name also gets an ENSIP-26 `agent-context` text record: plain text that
+says what the name is, which `ParoleAccount` it goes with (fixer on
+`agent.root`, trader on `sub.agent.root`) and that the watcher can shrink its
+limits. It names no amounts, so it stays true if you change the limits.
 
 ## 3. Gateway and runner
 
@@ -169,10 +175,12 @@ On mainnet the code adds these guards by itself:
 Copy `frontend/.env.mainnet.example` to `frontend/.env.production` and fill in
 `VITE_ENS_TOP_REGISTRY`, `VITE_ENS_REGISTRAR`, `VITE_ENS_FROM_BLOCK`,
 `VITE_HCS_TOPIC_ID` and `VITE_HEDERA_PAYER_ACCOUNT`. Fill the `VITE_TESTNET_*`
-lines too if the same build should switch to testnet. Point the rewrites in
-`frontend/vercel.json` at your gateways and runners (`/api` and `/runner` for
-testnet, `/api-mainnet` and `/runner-mainnet` for mainnet), then deploy to
-Vercel. Admin tokens are never built into the bundle. The page asks for them
+lines too if the same build should switch to testnet. A production build
+leaves the gateway and runner off unless `VITE_GATEWAY_URL` and
+`VITE_RUNNER_URL` are set, so set them to `/api-mainnet` and `/runner-mainnet`
+(and the `VITE_TESTNET_*` ones to `/api` and `/runner`). `frontend/vercel.json`
+now has only the page fallback, so add rewrites above it that send those paths
+to your gateways and runners, then deploy to Vercel. Admin tokens are never built into the bundle. The page asks for them
 and keeps them for the browser session only.
 
 ## 7. First run, smallest amounts

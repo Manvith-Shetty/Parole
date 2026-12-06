@@ -2,12 +2,13 @@
 
 From building Parole's trading agent at ETHGlobal Agentic Markets (Dec 2026). The agent trades from
 `ParoleAccount`, a smart-contract account that enforces the agent's spending mandate on every swap
-(`contracts/src/ParoleAccount.sol`). It gets its calldata from the Uniswap Trading API
-(`crates/agent/src/uniswap.rs`) and executes on Sepolia, with the same code ready for Ethereum mainnet
-(fork-tested there against the live proxy and Universal Router 2.1.2).
+(`contracts/src/ParoleAccount.sol`). It is built to get its calldata from the Uniswap Trading API
+(`crates/agent/src/uniswap.rs`) and send the swap on Sepolia or Ethereum mainnet. So far it is
+fork-tested only: real buys go through the Uniswap API proxy and Universal Router 2.1.2 on Sepolia
+and mainnet forks. Live API calls are pending an API key, and no live swap has been made yet.
 
 Everything below happened while building. Items marked *(not yet verified live)* are from reading
-docs and the OpenAPI spec, before we had an API key.
+docs and the OpenAPI spec, since we don't have an API key yet.
 
 ## What worked well
 
@@ -18,15 +19,21 @@ docs and the OpenAPI spec, before we had an API key.
   contract can't sign EIP-712 messages, but it can approve. Having one proxy address across chains
   (`0x0000000085E102724e78eCd2F45DC9cA239Affad`) made it easy to put on an allowlist.
 - **Testnet support** (Sepolia, Unichain Sepolia, Base Sepolia) let us test against real deployed
-  contracts and real liquidity instead of mocks.
+  contracts and real liquidity on a Sepolia fork instead of mocks.
 - **`protocols: ["V2","V3","V4"]`** to keep routing on AMMs is clear and documented.
+- **The `x-agent-info` header** is easy to adopt from the spec: one optional JSON header on `/quote`
+  and `/swap`. We send `decision_origin: autonomous`, since the model picks the trade size. It is
+  unit-tested on a locally built request only *(not yet verified live)*: we have not seen an
+  `x-agent-info-status` response.
 
 ## Friction we hit
 
-1. **Universal Router 2.1.2 changed the `V3_SWAP_EXACT_IN` input, and nothing surfaced it except a
-   revert.** Encoding `(recipient, amountIn, amountOutMin, path, payerIsUser)` as we would for the
-   older router (`0x3A9D…F98b` on Sepolia) makes 2.1.2 (`0x7E4f…043f3`) revert with
-   `SliceOutOfBounds()`. It works once an extra trailing `uint256[]` is appended. We found this by
+1. **The Universal Router 2.1 line changed the `V3_SWAP_EXACT_IN` input, and nothing surfaced it
+   except a revert.** Encoding `(recipient, amountIn, amountOutMin, path, payerIsUser)` as we did for
+   the older Sepolia router (`0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b`, which our first Sepolia code
+   used) makes 2.1.2 (`0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3`) revert with `SliceOutOfBounds()`. It works once an extra trailing `uint256[]` is
+   appended. This is not specific to 2.1.2: the OpenAPI spec (`UniversalRouterVersion`) says 2.1.2 is
+   a redeploy of 2.1.1 with identical calldata, so 2.1.1 takes the same input. We found this by
    trial on a fork (now covered by `contracts/test/ParoleTreeFork.t.sol`, `testRealBuyThroughTheApiProxy`). A
    line in the supported-chains or Universal Router docs ("2.1.x adds a field to V2/V3 swap inputs")
    would have saved an hour. A decoded error name in the API's simulation errors would also help.
@@ -56,7 +63,7 @@ docs and the OpenAPI spec, before we had an API key.
    spending in dollars has to value the token it sells. The quote has the price, but the contract
    can't trust calldata from an off-chain service, so `ParoleAccount` reads a Chainlink feed and
    refuses sells with no feed. On Sepolia this breaks down: Chainlink's ETH/USD feed is live there,
-   but the Sepolia USDC/WETH 0.05% pool the API routes through trades about 97% away from it (on a
+   but the Sepolia USDC/WETH 0.05% pool our fork test routes through trades about 97% away from it (on a
    fork, 1 USDC bought WETH worth about $0.027 at the oracle price), so every swap fails a 3% loss
    check. We leave the feed unset on Sepolia, which means sells only work on mainnet. A signed quote
    (the API signs `amountIn`, `amountOut`, expiry) would let contracts check the price without an
