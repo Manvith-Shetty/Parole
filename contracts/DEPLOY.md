@@ -14,7 +14,8 @@ What one broadcast creates, on the production ENSv2 contracts:
 - a watcher grant on each resolver for the `quarantined` key only
 - `ParoleLedger`, which walks the tree on chain and charges every ancestor
 - two `ParoleAccount`s (trader on `sub.agent.root`, fixer on `agent.root`) with
-  the Uniswap Trading API proxy, Universal Router 2.1.2 and Permit2 allowlisted,
+  the Uniswap Trading API proxy (exact direct approval) and Universal Router
+  2.1.2 (through Permit2; on Sepolia also the older router) allowlisted,
   WETH allowlisted, and on mainnet the Chainlink ETH/USD feed for sells
 
 ## 1. Build and test (no keys)
@@ -25,14 +26,18 @@ forge build
 forge test
 forge test --match-contract ParoleTreeFork --fork-url https://ethereum-sepolia-rpc.publicnode.com
 forge test --match-contract ParoleTreeFork --fork-url https://ethereum-rpc.publicnode.com
+forge test --match-contract ParoleHookFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
-Plain `forge test` runs the unit tests (41 passed in the last run) and reports
-the 10 fork tests as skipped. The fork suite needs `--fork-url`: it builds a
-full tree on a fork of the ENSv2 deployment and makes a real swap through the
-Uniswap API proxy on a fork of each network. Last run: 10 of 10 on a mainnet
-fork, and 9 passed plus 1 skipped on a Sepolia fork (the mainnet-only
-Chainlink sell test).
+Plain `forge test` runs the unit tests (62 passed in the last run: 10
+registrar, 31 ParoleAccount, 21 ParoleHook) and reports the 25 fork tests as
+skipped. The fork suites need `--fork-url`. `ParoleTreeFork` builds a full tree
+on a fork of the ENSv2 deployment and makes a real swap through the Uniswap API
+proxy on a fork of each network. Last run: 10 of 10 on a mainnet fork, and 9
+passed plus 1 skipped on a Sepolia fork (the mainnet-only Chainlink sell
+test). `ParoleHookFork` runs the v4 hook against the real PoolManager and
+Universal Router 2.1.2; it only runs on mainnet. Last run: 15 of 15 on a
+mainnet fork.
 
 Nothing from this event has been deployed on a live network yet. The steps
 below are how to do it.
@@ -99,7 +104,17 @@ against it and to quarantine and clear the leaf for real with the generated
 watcher (two transactions). Run with `--test-threads=1` so the two tests don't
 race on the leaf.
 
-## 4. Revoke
+## 4. Optional: the Uniswap v4 hook
+
+`script/DeployHook.s.sol` mines a hook address with the right flag bits,
+deploys `ParoleHook` through the CREATE2 deployer, and with `INIT_POOL=true`
+registers, creates and (with `SEED_USDC`) seeds a USDC/WETH pool.
+`script/HookDemo.s.sol` then runs fund, swap, quarantine, refused and clear
+against it. Both need `--sender`. Steps and amounts are in
+[MAINNET.md section 9](../MAINNET.md#9-optional-the-uniswap-v4-hook). They have
+run only on local forks.
+
+## 5. Revoke
 
 `cast send $TOP 'unregister(uint256)' $(cast keccak root) --account root`
 takes the whole tree dark: the gateway refuses every payment and the ledger

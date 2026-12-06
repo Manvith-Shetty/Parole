@@ -6,8 +6,9 @@ Parole spans two mainnets:
 | --- | --- | --- |
 | Mandate tree | Ethereum mainnet | ENSv2 registries and resolvers for `root`, `agent.root`, `sub.agent.root` |
 | Swap enforcement | Ethereum mainnet | `ParoleLedger`, two `ParoleAccount`s, Uniswap Trading API |
-| Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`) |
-| Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines and announcements |
+| Optional pool-side check | Ethereum mainnet | `ParoleHook` and one hooked USDC/WETH v4 pool (section 9) |
+| Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`); a treasury plus one account per agent |
+| Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines, parole releases and announcements |
 
 Checked on a local fork of Ethereum mainnet: the fork test suite (10 of 10), a
 full broadcast of the deploy script, the Rust guard and watcher against that
@@ -16,8 +17,11 @@ refused, a signed one gets a 402 for mainnet USDC with Blocky402's mainnet fee
 payer), and the dashboard reading every record (that run was before the
 `agent-context` record was added). The same fork run covered the
 key-free setup: deploy with no private key in env, then one "Authorize" from
-the Wallets page. Nothing has been broadcast to the real mainnet. That step
-needs your wallet and your money.
+the Wallets page. Also on local mainnet forks: the hook fork suite (15 of 15),
+`DeployHook` and `HookDemo` (section 9), and `scripts/fork-e2e.sh`, which runs
+live Trading API answers through `ParoleAccount`. Nothing has been broadcast to
+the real mainnet, and nothing has run on Hedera mainnet. That step needs your
+wallet and your money.
 
 ## 1. What you need
 
@@ -34,7 +38,8 @@ services refuse to start if `HEDERA_PRIVATE_KEY`, `HEDERA_OPERATOR_KEY`,
 | watcher | Parole key file | 0.005 ETH, sent from the Wallets page. It can only write `quarantined` |
 | trader | Parole key file | 0.01 ETH, sent from the Wallets page |
 | signer per agent | Parole key file | none |
-| runner Hedera wallet | Parole key file | a few HBAR, then USDC `0.0.456858` |
+| runner Hedera wallet (the treasury) | Parole key file | a few HBAR for itself plus `PAROLE_AGENT_HBAR` (2) per agent, then all the USDC `0.0.456858` the agents may spend |
+| one Hedera account per agent | Parole key file | none from you: the runner opens and funds them from the treasury |
 | gateway Hedera wallet | Parole key file | a few HBAR (pays about $0.0001 per HCS message) |
 | provider `PAYMENT_ACCOUNT_ID` | you | associated with USDC `0.0.456858` |
 
@@ -110,7 +115,13 @@ limits. It names no amounts, so it stays true if you change the limits.
 Fill `crates/gateway/.env` from `.env.mainnet.example` and
 `crates/agent/.env` from its `.env.mainnet.example`. Set `ADMIN_TOKEN` on the
 gateway (and the same value as `GATEWAY_ADMIN_TOKEN` on the runner), and
-`RUNNER_TOKEN`. Both services refuse to start on mainnet without them. Then:
+`RUNNER_TOKEN`. Both services refuse to start on mainnet without them.
+`PAROLE_RELEASE_SECS` (default 900, 0 = off): each quarantine books a Hedera
+scheduled transaction paid by the runner wallet; not yet run on a live
+network. `PAROLE_AGENT_ACCOUNTS` (default `on`) gives each agent its own
+Hedera account under a USDC allowance from the runner wallet; `off` makes
+every agent pay from the runner wallet. `PAROLE_AGENT_HBAR` (default 2) is the
+HBAR each new agent account gets. Not yet run on a live network. Then:
 
 ```sh
 docker build -f Dockerfile.gateway -t parole-gateway .
@@ -134,9 +145,16 @@ and go to Wallets:
    watcher role on each resolver (older watchers are revoked), the trader on
    the `ParoleAccount`, and the ETH for the watcher's and trader's gas. Every
    row turns green once it is on chain.
-2. Send a few HBAR to each Hedera wallet shown (runner and gateway) from any
-   Hedera wallet or exchange. Hedera creates the account on arrival; Parole then
-   opens it to USDC by itself. Send USDC to the runner wallet after that.
+2. Send a few HBAR to each Hedera wallet shown (the runner's treasury and the
+   gateway) from any Hedera wallet or exchange. Hedera creates the account on
+   arrival; Parole then opens it to USDC by itself. Send USDC to the treasury
+   after that. Fund only the treasury: the runner then opens one account per
+   agent (`AGENT_NAMES` plus the Autopilot and trader agents, three with the
+   template), sends each `PAROLE_AGENT_HBAR`, and sets each agent's USDC
+   allowance to its ENS `budget`. The Wallets page lists every agent account
+   with its allowance and status; wait until they show ready. With the
+   mainnet limits that is 6 HBAR for three agents, and allowances of 1.00,
+   0.50 and 0.10 USDC.
 3. "Create topic" makes the HCS topic, writable by the gateway and the runner.
    Put the printed topic in `HCS_TOPIC_ID` on both services and
    `VITE_HCS_TOPIC_ID` on the frontend, then restart them.
@@ -201,4 +219,90 @@ and keeps them for the browser session only.
 | stop everything | `cast send $TOP 'unregister(uint256)' $(cast keccak root) --account root` |
 | stop trades only | `ParoleAccount.setTarget(proxy, 0)` from root, or remove `swap` from `allowedServices` |
 | stop a rented container | `POST /v1/resources/{id}/stop` on the gateway with the admin token |
-| stop paying at all | stop the runner service; the agent wallet only spends through it |
+| limit one agent's Hedera spending | quarantine it: its allowance shrinks to `quarantineMaxPerCall` (USDC it already pulled stays in its account) |
+| stop paying at all | stop the runner service; the treasury and agent keys only spend through it |
+
+## 9. Optional: the Uniswap v4 hook
+
+`ParoleHook` adds a hooked USDC/WETH v4 pool that only Parole agents may trade
+(see the README's ParoleHook section). The agent runner does not trade there:
+it trades through the Trading API, and the hook can't see agents behind the
+API's approval proxy. `HookDemo.s.sol` shows the hook working with direct
+Universal Router swaps. Every step below was run only on local mainnet and
+Sepolia forks. Do Sepolia first.
+
+Before you start:
+
+- the tree from section 2 is deployed, and you have `PAROLE_LEDGER` and
+  `PAROLE_ACCOUNT` from it
+- `--sender` is required on every step, next to `--account root` (or
+  `--ledger`). The scripts refuse to run without it, and `INIT_POOL=true`
+  needs the hook owner to be the sender
+- `swap` and `refused` must be sent by the trader on `PAROLE_ACCOUNT`, so
+  run this section while root is still the trader: after section 2 and before
+  "Authorize" in section 4 (which hands the trader role to the generated
+  wallet, whose key `forge` can't use), or on a second tree deployed with
+  another `TREE_VERSION`
+- seeding pulls USDC and WETH (not ETH) from root, so wrap some ETH first
+
+Run from `contracts/` in a POSIX shell. Sepolia:
+
+```sh
+export ETH_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+export ROOT=0xYourRootAddress
+export PAROLE_LEDGER=0x... PAROLE_ACCOUNT=0x...
+cast send 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14 'deposit()' --value 0.01ether --rpc-url $ETH_RPC_URL --account root
+
+INIT_POOL=true SEED_USDC=10000000 POOL_SQRT_PRICE_X96=2117461710800167449905895362964556 \
+  forge script script/DeployHook.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast --slow
+export HOOK=0x...
+
+STEP=fund forge script script/HookDemo.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast
+STEP=swap forge script script/HookDemo.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast
+STEP=quarantine REASON=news:pump forge script script/HookDemo.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast
+STEP=refused forge script script/HookDemo.s.sol --rpc-url $ETH_RPC_URL --sender $ROOT
+STEP=clear forge script script/HookDemo.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast
+```
+
+| Step | What to expect |
+| --- | --- |
+| `DeployHook` | `ParoleHook 0x…` (put it in `HOOK`), the `Trusted router` lines, the pool id and `Full-range position token id` |
+| `fund` | root sends `FUND_USDC` to the account; leave it unset so it defaults to 2 × `AMOUNT_IN`, enough for `swap` and the simulated swap in `clear` |
+| `swap` | `MandateHeld emitted by the hook` with the USDC value |
+| `quarantine` | `quarantined now news:pump`, and the ledger check says Quarantined |
+| `refused` | no transaction: it simulates the swap and decodes `RouterFailed`, then the hook's `AgentQuarantined(account, "sub.agent.root", "news:pump")`, and prints a `cast call` and a `cast decode-error` to reproduce it |
+| `clear` | `quarantined now 0`, and a simulated swap passes the hook again |
+
+Sepolia has no WETH price feed, so the pool price is passed in
+(`POOL_SQRT_PRICE_X96` above is about $1400 per ETH) and the account's loss
+check is off there. `AMOUNT_IN` defaults to 6 USDC on Sepolia because the
+quarantine cap there is 5 USDC; root needs about 22 USDC (10 seed, 12 fund)
+and 0.0072 WETH.
+
+Mainnet: the same commands with `ETH_RPC_URL=https://ethereum-rpc.publicnode.com`,
+no `POOL_SQRT_PRICE_X96` (the Chainlink feed sets the price), mainnet WETH
+for the wrap, and a larger seed (below). `AMOUNT_IN`
+defaults to 1 USDC, and `refused` needs it above the 0.50 USDC quarantine
+cap. The seed must be large enough for the account's 3% loss check against
+Chainlink: on a fork, with a 100 USDC seed, the first 1 USDC swap lost about
+1% and the second about 2.98%. The simulated swap in `clear` is that second
+swap, so it may print `LossTooHigh` from the account's loss check instead of
+"passes the hook again"; that is not the hook refusing. By pool arithmetic
+(not run on a fork), a small seed such as `SEED_USDC=10000000` would make the
+first 1 USDC swap lose about 9% and revert with `LossTooHigh`. Use the
+fork-tested seed:
+
+```sh
+export ETH_RPC_URL=https://ethereum-rpc.publicnode.com
+cast send 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 'deposit()' --value 0.072ether --rpc-url $ETH_RPC_URL --account root
+INIT_POOL=true SEED_USDC=100000000 \
+  forge script script/DeployHook.s.sol --rpc-url $ETH_RPC_URL --account root --sender $ROOT --broadcast --slow
+```
+
+The wrap is 100 USDC worth of ETH plus about 1% (0.072 at $1,400 per ETH);
+work it out at the day's price. Root needs about 102 USDC (100 seed, 2 fund),
+plus about 1.8M gas for the hook deploy and seed, about 0.9M per swap and 52k
+for each quarantine write. Run `swap` soon after `DeployHook`: the pool price
+is fixed when it is created, and an ETH move of a few percent trips the loss
+check. The seed is a full-range position owned by root; withdraw it later
+through the v4 PositionManager.

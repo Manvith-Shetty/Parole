@@ -52,12 +52,14 @@ Pass `--dry-run` with `DEPLOYER_ADDRESS` to check permissions without sending.
 | Agent tree, budgets, expiries, quarantine | Ethereum RPC, straight from the browser | Rebuilt from registry + registrar events from the deploy block, then current state (expiry, resolver, subregistry, text records read through `resolve`) in batched calls — the same walk `crates/mandate` does for the gateway. |
 | Payments, refusals, quarantine changes | HCS topic via the Hedera mirror node | The gateway and runner publish to one topic (`kind` tells them apart; unknown kinds are ignored), so the log survives restarts and anyone can replay it. |
 | Manifest, in-memory receipts and refusals, spend totals | The gateway, through `/api` | Spend comes from `GET /v1/spent` when the gateway is up, HCS otherwise. |
-| Shared agent wallet balance | Hedera mirror node | Every demo agent pays from `VITE_HEDERA_PAYER_ACCOUNT`. |
+| Treasury wallet balance | Hedera mirror node | The runner's Hedera wallet, generated from its key file (`PAROLE_KEY_FILE`), is the treasury. `VITE_HEDERA_PAYER_ACCOUNT` only picks which account's balance the dashboard shows; left unset, it shows the treasury the runner reports. |
+| Agent accounts and allowances | The runner's `GET /v1/wallets` (`agent_accounts`), the mirror node's token allowances, and `parole.allowance.v1` messages on HCS | With `PAROLE_AGENT_ACCOUNTS=on` (the runner's default) each agent pays from its own Hedera account under a USDC allowance from the treasury. The Wallets page lists each account with its USDC, allowance and status, the agent page shows a "Hedera account" card, and allowance changes appear in the activity feed. With `off`, every agent pays from the treasury and the page says so. Sample data has made-up account ids. |
 | Paid requests, Autopilot, Trading | The agent runner, through `/runner` | Optional: only needed to start runs from the dashboard. |
 
 Amounts: on-chain budgets and receipt amounts are raw integers. The dashboard
-reads them as USDC (6 decimals — `VITE_ASSET_*`), so the live tree's
-`100000 / 50000 / 10000` budgets are $0.10 / $0.05 / $0.01. Receipts settled in
+reads them as USDC (6 decimals — `VITE_ASSET_*`), so a Sepolia tree from
+DeployQuarantine, with `100000 / 50000 / 10000` budgets, shows $0.10 / $0.05 /
+$0.01 (mainnet: $1.00 / $0.50 / $0.10). Receipts settled in
 another asset (e.g. HBAR) are listed with their own unit and never added to
 USDC spend.
 
@@ -70,8 +72,8 @@ active name, quarantine (a quarantined ancestor blocks its children), authority,
 
 **Run a paid request** (Overview, any agent's page, a service's "Buy with an
 agent", or ⌘K) gives an agent a task and follows it through the agent runner
-(`cargo run -p agent --bin agent-runner`), which holds the shared Hedera
-wallet: Discover (providers announced on HCS) → Quote (per token) → Authorize
+(`cargo run -p agent --bin agent-runner`), which holds the Hedera treasury
+and the agents' own accounts: Discover (providers announced on HCS) → Quote (per token) → Authorize
 (the policy engine's checklist) → Pay (x402, settled by Blocky402) → Execute →
 Result → Audit (the receipt confirmed on the HCS topic). Every failure has its
 own state: no provider, over the spend cap, policy denied, insufficient

@@ -1,0 +1,187 @@
+
+== build
+  forge build                        ok
+
+== anvil fork
+  fork block                         26571166
+  deployer code                      cleared (mainnet 7702 delegation)
+
+== deploy tree (DeployQuarantine.s.sol, unlocked 0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266)
+  TopRegistry                        0x8e1540332dE04E3e9DBBE540B559391ca8C2cc0c
+  ParoleLedger                       0xEcD3968d4938517E74487d8f0a85FE3B16F33Af4
+  trader ParoleAccount               0x1161fd201d482e6f9f7a9553cdd98d566b583d3b
+  account agent                      0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+  proxy target mode (2=Direct)       2
+  WETH asset (allowed,dec,feed)      true 18 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419 
+
+== fund trader account with 5 USDC from a whale
+  whale                              0x55fe002aeff02f77364de339a1292923a15844b8
+  fund tx                            0xf0c148561b247fa34b5477f044dc7a8806d730d912a14503828f63ef2dee634d status=1 (success)
+  account USDC                       5000000
+
+== 1. allowed: buy 1 USDC -> WETH through the live Trading API
+  ledger.check 1 USDC                Ok (0 "" "" )
+  quote.requestId                    a447834d8d6c44a8f441287a6c595c81
+  quote.routing                      CLASSIC
+  quote.amountIn                     1000000
+  quote.amountOut                    707755807718650
+  quote.minOut                       704217028680056
+  quote.minimumAmountField           true
+  quote.recipient                    0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  quote.slippage                     0.5
+  quote.route                        [v4] 100.00% = [838.8608%] [1] [0x89ea496c2d7a8834b85249984dc0279eddaea080] 0x50e1db04a00f99d8141db5d05285f3e34457ecb237a130d8407382e09970e2a5
+  quote.gasUseEstimate               191141
+  quote.txFailureReasons             []
+  quote.blockNumber                  26571168
+  swap.to                            0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9
+  swap.to == approval proxy          yes
+  swap.from                          0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  swap.value                         0x00
+  swap.gasLimit                      248483
+  swap.data bytes                    1402
+  swap.data selector                 0x2894adf9 (execute sig 0x2894adf9)
+  execute.router                     0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85 (UR 2.1.2, expected)
+  execute.token                      0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 (tokenIn)
+  execute.amount                     1000000 (== quote amountIn)
+  execute.commands                   0x10
+  execute.deadline                   1796562056 (fork now 1796560243)
+  input[0] cmd 0x10 V4 actions       0x070b0e
+    v4[0] SWAP_EXACT_IN              481 bytes
+    v4[1] action 0x0b                97 bytes
+    v4[2] TAKE currency,recipient,amt 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b 0 
+  eth_call                           ok, returns 707755807718650 [7.077e14]
+  eth_estimateGas                    708769
+  tx                                 0xf317fd0d2de28021d0c1c48c41ce2ec3209741af8c25134916ef6437537a8de1
+  status / gasUsed                   1 (success) / 662899
+  WETH received                      707755807718650 (minOut 704217028680056)
+  USDC spent                         1000000
+  ledger spent before                root=0 agent=0 sub=0
+  ledger spent after                 root=1000000 agent=1000000 sub=1000000
+  USDC allowance to proxy            0
+
+== 2. quarantine sub.agent.root the way the Rust watcher does
+  resolver (walked)                  0x4d0228052D40aD470c36c5E2062a04e24e0B85b4
+  resolver (printed)                 0x4d0228052D40aD470c36c5E2062a04e24e0B85b4
+  setText quarantined tx             0x7868b41aae2b6601df83fef8d16dd39442de1520b8f3e626d308d76c6a007993 status=1 (success)
+  resolve(text quarantined)          "fork-e2e: suspicious post"
+  ledger.check 1 USDC                Quarantined (3 "sub.agent.root" "fork-e2e: suspicious post" )
+  ledger.check 0.40 USDC             Ok (0 "" "" )
+
+== 2a. refused: fresh 1 USDC quote under quarantine (cap 0.50 USDC)
+  quote.requestId                    f3a1f5fde7719dd46c04e5d329312e40
+  quote.routing                      CLASSIC
+  quote.amountIn                     1000000
+  quote.amountOut                    707755807718650
+  quote.minOut                       704217028680056
+  quote.minimumAmountField           true
+  quote.recipient                    0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  quote.slippage                     0.5
+  quote.route                        [v4] 100.00% = [838.8608%] [1] [0x89ea496c2d7a8834b85249984dc0279eddaea080] 0x50e1db04a00f99d8141db5d05285f3e34457ecb237a130d8407382e09970e2a5
+  quote.gasUseEstimate               191141
+  quote.txFailureReasons             []
+  quote.blockNumber                  26571169
+  swap.to                            0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9
+  swap.to == approval proxy          yes
+  swap.from                          0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  swap.value                         0x00
+  swap.gasLimit                      248483
+  swap.data bytes                    1402
+  swap.data selector                 0x2894adf9 (execute sig 0x2894adf9)
+  execute.router                     0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85 (UR 2.1.2, expected)
+  execute.token                      0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 (tokenIn)
+  execute.amount                     1000000 (== quote amountIn)
+  execute.commands                   0x10
+  execute.deadline                   1796562065 (fork now 1796560252)
+  input[0] cmd 0x10 V4 actions       0x070b0e
+    v4[0] SWAP_EXACT_IN              481 bytes
+    v4[1] action 0x0b                97 bytes
+    v4[2] TAKE currency,recipient,amt 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b 0 
+  eth_call                           reverted
+  revert data                        0xc1abbca60000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000006000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000e7375622e6167656e742e726f6f740000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000019666f726b2d6532653a20737573706963696f757320706f737400000000000000 
+  revert selector                    0xc1abbca6 (Refused = 0xc1abbca6)
+  decoded Refused                    reason=3(Quarantined) blocker="sub.agent.root" detail="fork-e2e: suspicious post"
+  tx                                 0x8219d9d9069f81d8dd186a2c41bb619a30d0f46b40702d9f077e5a7b9f263865
+  status / gasUsed                   0 (failed) / 577241
+  ledger spent after                 root=1000000 agent=1000000 sub=1000000 (before root=1000000 agent=1000000 sub=1000000)
+  account USDC unchanged             yes
+
+== 2b. allowed under quarantine: 0.40 USDC
+  quote.requestId                    59daf035c42f93afe1e6b7f3fdeee726
+  quote.routing                      CLASSIC
+  quote.amountIn                     400000
+  quote.amountOut                    283467882731892
+  quote.minOut                       282050543318232
+  quote.minimumAmountField           true
+  quote.recipient                    0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  quote.slippage                     0.5
+  quote.route                        [v4] 100.00% = [838.8608%] [1] [0x89ea496c2d7a8834b85249984dc0279eddaea080] 0x50e1db04a00f99d8141db5d05285f3e34457ecb237a130d8407382e09970e2a5
+  quote.gasUseEstimate               185503
+  quote.txFailureReasons             []
+  quote.blockNumber                  26571169
+  swap.to                            0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9
+  swap.to == approval proxy          yes
+  swap.from                          0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  swap.value                         0x00
+  swap.gasLimit                      241153
+  swap.data bytes                    1402
+  swap.data selector                 0x2894adf9 (execute sig 0x2894adf9)
+  execute.router                     0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85 (UR 2.1.2, expected)
+  execute.token                      0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 (tokenIn)
+  execute.amount                     400000 (== quote amountIn)
+  execute.commands                   0x10
+  execute.deadline                   1796562068 (fork now 1796560256)
+  input[0] cmd 0x10 V4 actions       0x070b0e
+    v4[0] SWAP_EXACT_IN              481 bytes
+    v4[1] action 0x0b                97 bytes
+    v4[2] TAKE currency,recipient,amt 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b 0 
+  eth_call                           ok, returns 282341993736007 [2.823e14]
+  eth_estimateGas                    665175
+  tx                                 0xd7ce0b64ff04f4e5fa4488a509d98eb5707ec5aea82e65e6bf581dbae8c730d5
+  status / gasUsed                   1 (success) / 619618
+  WETH received                      282341993736007 (minOut 282050543318232)
+  ledger spent                       root=1000000 agent=1000000 sub=1000000 -> root=1400000 agent=1400000 sub=1400000
+  USDC allowance to proxy            0
+
+== 3. sell WETH -> USDC (Chainlink-priced), quarantine cleared first
+  setText quarantined=0 tx           0x9bba931473e54fc7ad0bdede1471bccde1651233b532fc4ab80720e78770582c status=1 (success)
+  account WETH                       990097801454657, selling 495048900727328
+  oracle value of sell (USDC 6dp)    true 697616 [6.976e5] 
+  ledger.check                       Ok (0 "" "" )
+  quote.requestId                    15d7aa353c712906ef2d7a481601547e
+  quote.routing                      CLASSIC
+  quote.amountIn                     495048900727328
+  quote.amountOut                    701300
+  quote.minOut                       697793
+  quote.minimumAmountField           true
+  quote.recipient                    0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  quote.slippage                     0.5
+  quote.route                        [v3] 100.00% = [0.05%] 0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640
+  quote.gasUseEstimate               143690
+  quote.txFailureReasons             []
+  quote.blockNumber                  26571169
+  swap.to                            0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9
+  swap.to == approval proxy          yes
+  swap.from                          0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  swap.value                         0x00
+  swap.gasLimit                      186797
+  swap.data bytes                    698
+  swap.data selector                 0x2894adf9 (execute sig 0x2894adf9)
+  execute.router                     0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85 (UR 2.1.2, expected)
+  execute.token                      0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 (tokenIn)
+  execute.amount                     495048900727328 (== quote amountIn)
+  execute.commands                   0x00
+  execute.deadline                   1796562072 (fork now 1796560260)
+  input[0] cmd 0x00 recipient        0x1161Fd201D482e6f9F7A9553cDD98D566b583D3b
+  input[0] amountIn,amountOutMin     495048900727328 697793 
+  input[0] path                      0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc20001f4a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48
+  eth_call                           ok, returns 700849 [7.008e5]
+  eth_estimateGas                    594440
+  tx                                 0xbd1072a72c01b20be0aa105e68a7d8cabc4a01cbe4033161e149a8d4b4ecdb47
+  status / gasUsed                   1 (success) / 549384
+  USDC received                      700849 (minOut 697793)
+  ledger spent                       root=1400000 agent=1400000 sub=1400000 -> root=2097616 agent=2097616 sub=2097616
+  WETH allowance to proxy            0
+
+== done
+  account USDC / WETH                4300849 / 495048900727329
+exit=0

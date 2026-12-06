@@ -17,6 +17,16 @@ checks every swap against the limits.
   when the project was called Leash)
 - What changed during this event, in detail: [CONTINUITY.md](CONTINUITY.md)
 
+## For Hedera and Uniswap judges
+
+| | Hedera | Uniswap |
+|---|---|---|
+| Before this event (September 2026, last commit [`c7e14ca`](https://github.com/Manvith-Shetty/Parole/commit/c7e14ca)) | x402 payments in HTS USDC settled by Blocky402, an HCS audit topic, plain scheduled transactions for an HBAR drip, one shared wallet for all agents | nothing; all Uniswap work is new |
+| New in this event | [parole dates](#parole-dates-a-scheduled-release-on-hedera) (HIP-423 long-term schedules, `ScheduleDelete`), [one account per agent](#agent-accounts-one-hedera-account-per-agent) with an HTS USDC allowance, quarantine and release messages on HCS ([all services](#hedera-services-new-since-september-and-reused)) | [Trading API client and `ParoleAccount`](#trading-on-uniswap), [ParoleHook](#parolehook-a-uniswap-v4-hook) (v4), [developer feedback](FEEDBACK.md) |
+| Code with line links | tables at the end of [Agent accounts](#agent-accounts-one-hedera-account-per-agent) and [Parole dates](#parole-dates-a-scheduled-release-on-hedera) | [Uniswap integration: where to look](#uniswap-integration-where-to-look) |
+| How far it is tested | unit tests only; nothing from this event has run on a live Hedera network | unit tests, fork tests on Sepolia and mainnet forks, and [live Trading API answers run on a local mainnet fork](#checked-against-the-live-trading-api) |
+| Full diff | [`c7e14ca...main`](https://github.com/Manvith-Shetty/Parole/compare/c7e14ca...main) | same |
+
 ## What's new for Agentic Markets
 
 Parole was first built in September 2026. During this event we added:
@@ -37,7 +47,8 @@ Parole was first built in September 2026. During this event we added:
   `agent-context` record on each name that says what the agent is for.
 - **Hedera changes:** wallets generated from one seed that activate themselves
   once funded, quarantine messages on HCS, rate limits from consensus
-  timestamps, budget holds for payments in flight, and mainnet presets.
+  timestamps, budget holds for payments in flight, and the Blocky402
+  facilitator and the runner's mirror and USDC picked from `HEDERA_NETWORK`.
 - **Parole dates on Hedera.** A quarantine can book a Hedera long-term
   scheduled transaction (HIP-423) that posts a release message to the HCS
   topic after a set time. The runner reads it from the mirror node and clears
@@ -519,7 +530,7 @@ this does not protect against a leaked runner.
 `PAROLE_AGENT_ACCOUNTS=on` is the default. With `off`, every agent pays from
 the treasury, as in September. The runner opens accounts only for the names it
 drives (`AGENT_NAMES` and the Autopilot and trader agents), refuses any other
-name, and never falls back to the shared wallet when an agent's account is not
+name, and never falls back to the treasury when an agent's account is not
 ready. Only the treasury needs HBAR and USDC; it funds the rest. `GET
 /v1/wallets` lists every agent account with its balance, allowance and status,
 and the dashboard shows them on the Wallets page and the agent page.
@@ -534,7 +545,8 @@ Limits:
 - USDC already in an agent's account is not clawed back. The allowance check
   runs only when a pull is needed, so an agent with leftover USDC pays without
   it; the gateway's check still applies.
-- In mock mode (`QUARANTINE_MODE=mock`) the budget comes from the gateway and
+- Without an ENS reader on the runner (`QUARANTINE_MODE=mock`, or `ETH_RPC_URL`
+  / `MANDATE_REGISTRY_ADDRESS` unset) the budget comes from the gateway and
   there is no quarantine cap, so a quarantined agent cannot pull at all.
 
 Status: unit-tested only (16 tests in `accounts.rs`, three of which decode
@@ -844,8 +856,8 @@ Every request to `/quote` and `/swap` also carries the Trading API's optional
 The trade size comes from the model's decision (capped by `TRADE_MAX_USDC`), not
 from a person, so the origin is `autonomous`. A unit test checks the header on a
 locally built request, and `scripts/fork-e2e.sh` sends the same header and
-request body to the live API (Uniswap answered 200; no `x-agent-info-status`
-header came back).
+request body to the live API (Uniswap answered 200; the script does not record
+response headers, so we have not checked for `x-agent-info-status`).
 
 ### Checked against the live Trading API
 
@@ -855,20 +867,23 @@ USDC. For each trade it asks the **live** Trading API for `/quote` and `/swap`
 with the runner's headers and body and a real API key, checks that `swap.to`
 is the approval proxy, then simulates and sends `ParoleAccount.swap` with the
 API's calldata unchanged, as the runner does. The API answers are live, but
-every transaction is on the local fork; nothing was sent to a live chain. The
-run log shows:
+every transaction is on the local fork; nothing was sent to a live chain. We
+ran it twice with the same results. The table shows the first run. Both run
+logs are in [`docs/fork-e2e/`](docs/fork-e2e/) ([run 1](docs/fork-e2e/run-1.log),
+[run 2](docs/fork-e2e/run-2.log)); they hold no API key.
 
 | Step | Result on the fork |
 |---|---|
 | 1. Buy 1 USDC of WETH | passed; WETH received equals the quote's output; `spent` went up by 1 USDC at root, `agent.root` and `sub.agent.root`; USDC allowance to the proxy back to 0 |
 | 2. Quarantine `sub.agent.root` (the watcher's `setText`), then buy 1 USDC | refused: the simulation reverts with `Refused(Quarantined, "sub.agent.root", "fork-e2e: suspicious post")`; sent anyway, it reverts on chain and nothing is charged |
 | 3. Buy 0.40 USDC, still quarantined | passed (under the 0.50 USDC `quarantineSwapMaxPerCall`) |
-| 4. Clear, then sell half the WETH | passed; the ledger charged the Chainlink value of the WETH (0.6976 USDC), not the USDC received |
+| 4. Clear, then sell half the WETH | passed; the ledger charged the Chainlink value of the WETH (0.6976 USDC in the first run, 0.6968 in the second), not the USDC received |
 
-With the API's default `hooksOptions`, the small buys went through a
-third-party hooked v4 pool with a dynamic fee (not ParoleHook) and the sell
-through a v3 pool; both worked through the proxy. The runner does not set
-`hooksOptions` yet. What the live API does differently from the docs is in
+With the API's default `hooksOptions`, routes changed between runs. In the
+first, the small buys went through a third-party hooked v4 pool with a dynamic
+fee (not ParoleHook) and the sell through a v3 pool. In the second, the buys
+went through a hookless v4 pool and the sell through that hooked pool. All of
+them worked through the proxy. The runner does not set `hooksOptions` yet. What the live API does differently from the docs is in
 [FEEDBACK.md](FEEDBACK.md). The script prints each check but does not assert
 every receipt status, so read the log rather than the exit code.
 
@@ -895,7 +910,8 @@ checks them from the pool side, for v4 pools created with it:
 - **Owner-only pools.** The owner registers a pool's policy first, and only
   the owner may create the pool (`beforeInitialize` checks the sender).
 - **Cost.** About 250k extra gas for an agent swap (the ledger walks three ENS
-  levels), about 6k to 17k for any other swapper.
+  levels) and about 6k for any other swapper, both warm, from
+  `testGasHookedVersusPlainPoolWarm` run with `-vv` on a mainnet fork.
 
 Limit: a trade sent through the Trading API's approval proxy reaches the
 router from the proxy, so the hook sees the proxy, not the agent. Such trades
@@ -940,7 +956,7 @@ are in [MAINNET.md](MAINNET.md#9-optional-the-uniswap-v4-hook).
 | Simulate `ParoleAccount.swap`, decode a ledger refusal | [`trader.rs` L394-L417](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L394-L417) |
 | Send it (a refused swap is still sent, so the refusal is on chain) | [`trader.rs` L419-L444](https://github.com/Manvith-Shetty/Parole/blob/main/crates/agent/src/bin/agent_runner/trader.rs#L419-L444) |
 | Fork test: a real buy through the API proxy and Universal Router 2.1.2, allowance back to 0, root charged | [`ParoleTreeFork.t.sol` L167-L181](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/test/ParoleTreeFork.t.sol#L167-L181) |
-| Live check: real Trading API answers sent through `ParoleAccount.swap` on a local mainnet fork | [`scripts/fork-e2e.sh`](https://github.com/Manvith-Shetty/Parole/blob/main/scripts/fork-e2e.sh) |
+| Live check: real Trading API answers sent through `ParoleAccount.swap` on a local mainnet fork | [`scripts/fork-e2e.sh`](https://github.com/Manvith-Shetty/Parole/blob/main/scripts/fork-e2e.sh), run logs [`docs/fork-e2e/run-1.log`](https://github.com/Manvith-Shetty/Parole/blob/main/docs/fork-e2e/run-1.log) and [`run-2.log`](https://github.com/Manvith-Shetty/Parole/blob/main/docs/fork-e2e/run-2.log) |
 | ParoleHook: hook flags, and the deploy refusing an address without them | [`ParoleHook.sol` L17](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleHook.sol#L17), [`ParoleHook.sol` L56](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleHook.sol#L56) |
 | ParoleHook: pool policy per pool id, owner-only `setPolicy` | [`ParoleHook.sol` L24](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleHook.sol#L24), [`ParoleHook.sol` L79-L85](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleHook.sol#L79-L85) |
 | ParoleHook: who is swapping, asked only of trusted routers (`msgSender()`) | [`ParoleHook.sol` L91-L98](https://github.com/Manvith-Shetty/Parole/blob/main/contracts/src/ParoleHook.sol#L91-L98) |
