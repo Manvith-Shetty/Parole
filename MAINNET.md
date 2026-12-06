@@ -9,7 +9,7 @@ Leash spans two mainnets:
 | Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`) |
 | Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines and announcements |
 
-Checked on a local fork of Ethereum mainnet: the fork test suite (8 of 8), a
+Checked on a local fork of Ethereum mainnet: the fork test suite (8 of 8, plus the watcher-swap test), a
 full broadcast of the deploy script, the Rust guard and watcher against that
 tree, the gateway in mainnet mode (unsigned and wrongly signed payments
 refused, a signed one gets a 402 for mainnet USDC with Blocky402's mainnet fee

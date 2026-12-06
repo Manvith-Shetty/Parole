@@ -61,12 +61,17 @@ and nothing stopped an agent acting on text it had read from outside.
 | **Quarantines on HCS** (`leash.quarantine.v1`): who, why, and the Ethereum tx, published by the runner | `crates/agent/src/bin/agent_runner/taint.rs` | built, message unit-tested; live publish needs Hedera keys |
 | **Hedera mainnet ready**: USDC `0.0.456858`, Blocky402 mainnet facilitator, mainnet mirror, all picked from `HEDERA_NETWORK`; mock mandates refused on mainnet | `crates/gateway/src/env.rs`, `main.rs` | built |
 | **Mainnet runbook** and env templates | `MAINNET.md`, `crates/*/.env.mainnet.example` | written |
+| **No private keys in env**: your browser wallet is root and deploys with `--account`/`--ledger`; every other wallet (watcher, trader, per-agent signers, Hedera wallets) comes from one seed in a key file on the server, and the services refuse to start if a raw key is in their environment | `crates/mandate/src/keys.rs`, `crates/common/src/hedera_wallet.rs` | built, tested |
+| **Wallets page**: one "Authorize" from root writes the `signer` records, grants the watcher role (revoking older watchers), sets the trader on the `LeashAccount` and sends gas; Hedera wallets activate themselves once funded; the HCS topic is created from the page | `frontend/src/pages/Wallets.tsx`, `/v1/wallets`, `/v1/admin/topic` | built, end to end on a mainnet fork |
+| **Testnet / Mainnet switch** in the dashboard top bar, each network with its own gateway, runner, tree and admin tokens | `frontend/src/lib/config.ts`, `Topbar.tsx` | built |
+| **AI provider from the dashboard**: Claude, OpenAI, Hugging Face or any OpenAI-compatible server; the key and model are checked, saved next to the key file, swapped in live, shown masked, and only accepted behind the admin token | `crates/common/src/ai.rs`, Settings page | built, tested against mock providers |
 
 ### Test results
 
 - `forge test`: 10 registrar and 31 LeashAccount/LeashLedger unit tests, all passing.
 - `forge test --match-contract LeashTreeFork --fork-url <rpc>`: 8 of 8 on a **mainnet** fork and 8 of 8
-  on a Sepolia fork. Each run builds the full tree on the live ENSv2 contracts and checks live records,
+  on a Sepolia fork, plus `testOwnerCanSwapTheWatcher` (root grants a new watcher and revokes the old
+  one) on a mainnet fork. Each run builds the full tree on the live ENSv2 contracts and checks live records,
   the watcher's single-key grant, the registrar refusing strangers and richer children, a real buy through
   the Uniswap API proxy and Universal Router 2.1.2 (allowance back to 0), quarantine shrinking trades on
   chain, a Chainlink-priced sell on mainnet, and one `unregister` stopping all trading.
@@ -80,6 +85,13 @@ and nothing stopped an agent acting on text it had read from outside.
   `0.0.456858` and Blocky402's mainnet fee payer, admin routes 401 without the token), the runner refusing
   to start on mainnet without `RUNNER_TOKEN`, and the dashboard loaded headless showing all twelve records
   per name with no console errors.
+- The key-free setup on the same mainnet fork: deploy with no private key in env, the runner and gateway
+  started with only a key file (and refusing to start with `WATCHER_KEY` set), then one "Authorize" from the
+  Wallets page (nine transactions); afterwards the live tests pass with the generated watcher and signers.
+- AI providers: unit tests check the Claude request (`x-api-key`, `anthropic-version`, low effort, refusal
+  fallbacks, text blocks, refusals and token-budget stops) and the OpenAI-compatible one against a local mock
+  server; the runner and gateway were connected to a mock provider from the Settings page in a headless
+  browser and switched without a restart. No real provider key was used.
 
 ## Roadmap after the hackathon
 

@@ -309,13 +309,14 @@ container starts, and a container whose agent is quarantined away from
 `compute` is torn down like a revoked one.
 
 To let an agent buy compute, add `compute` to its `allowedServices` and every
-parent's (only the deployer can write records):
+parent's (only root can write records). The script finds each resolver and
+prints a `cast send ... --account root` command for your root wallet to sign;
+no key goes in env:
 
 ```sh
 cd frontend
-node scripts/set-record.mjs root allowedServices inference,compute --dry-run   # check, no key
-DEPLOYER_KEY=0x... node scripts/set-record.mjs root allowedServices inference,compute
-DEPLOYER_KEY=0x... node scripts/set-record.mjs agent.root allowedServices inference,compute
+node scripts/set-record.mjs root allowedServices inference,compute
+node scripts/set-record.mjs agent.root allowedServices inference,compute
 ```
 
 `agent.root` can then rent containers; `sub.agent.root` stays inference-only
@@ -355,8 +356,8 @@ server) or from a terminal (`docker compose -p leash-shop kill cache`). To let
 
 ```sh
 cd frontend
-DEPLOYER_KEY=0x... node scripts/set-record.mjs root allowedServices inference,compute,ops
-DEPLOYER_KEY=0x... node scripts/set-record.mjs agent.root allowedServices inference,compute,ops
+node scripts/set-record.mjs root allowedServices inference,compute,ops
+node scripts/set-record.mjs agent.root allowedServices inference,compute,ops
 ```
 
 Runner endpoints: `GET /v1/autopilot` (state, incidents), `POST /v1/autopilot`

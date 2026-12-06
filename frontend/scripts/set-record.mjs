@@ -1,6 +1,5 @@
 import {
   createPublicClient,
-  createWalletClient,
   decodeAbiParameters,
   defineChain,
   encodeFunctionData,
@@ -10,7 +9,6 @@ import {
   toHex,
   zeroHash,
 } from 'viem'
-import { privateKeyToAccount } from 'viem/accounts'
 import { mainnet, sepolia } from 'viem/chains'
 
 try {
@@ -35,26 +33,20 @@ const KEYS = [
   'signer',
 ]
 
-const dryRun = process.argv.includes('--dry-run')
 const [name, key, value] = process.argv.slice(2).filter((a) => a !== '--dry-run')
 if (!name || !key || value === undefined) {
-  console.error('usage: DEPLOYER_KEY=0x... node scripts/set-record.mjs <agent> <key> <value> [--dry-run]')
+  console.error('usage: [ROOT_ADDRESS=0x...] node scripts/set-record.mjs <agent> <key> <value>')
   process.exit(1)
 }
 if (!KEYS.includes(key)) {
   console.error(`key must be one of: ${KEYS.join(', ')}`)
   process.exit(1)
 }
-const pk = env('DEPLOYER_KEY')
-const dryRunAddress = env('DEPLOYER_ADDRESS')
-if (!pk && !(dryRun && dryRunAddress)) {
-  console.error(
-    dryRun
-      ? 'Set DEPLOYER_KEY, or DEPLOYER_ADDRESS for a dry run (the account that owns the tree).'
-      : 'Set DEPLOYER_KEY (the account that owns the tree).',
-  )
+if (env('DEPLOYER_KEY')) {
+  console.error('Private keys do not go in env. Unset DEPLOYER_KEY: this script prints a cast command you sign with --account or --ledger.')
   process.exit(1)
 }
+const rootAddress = env('ROOT_ADDRESS', env('DEPLOYER_ADDRESS'))
 
 const chainId = Number(env('VITE_ENS_CHAIN_ID', String(sepolia.id)))
 const presets = {
@@ -116,7 +108,6 @@ const readText = async (resolver, dns, k) => {
 }
 
 const client = createPublicClient({ chain, transport: http(rpc) })
-const account = pk ? privateKeyToAccount(pk.startsWith('0x') ? pk : `0x${pk}`) : { address: getAddress(dryRunAddress.toLowerCase()) }
 
 const labels = name.split('.')
 let registry = top
@@ -129,23 +120,21 @@ if (/^0x0+$/.test(resolver)) throw new Error(`${name} has no resolver`)
 
 const dns = dnsEncode(name)
 const before = await readText(resolver, dns, key)
-console.log(`${name} ${key}: ${JSON.stringify(before)} → ${JSON.stringify(value)}  (resolver ${resolver}, signer ${account.address})`)
+console.log(`${name} ${key}: ${JSON.stringify(before)} → ${JSON.stringify(value)}  (resolver ${resolver})`)
 
-const { request } = await client.simulateContract({
-  account: account.address,
-  address: resolver,
-  abi: resolverAbi,
-  functionName: 'setText',
-  args: [dns, key, value],
-})
-if (dryRun) {
-  console.log('dry run: this account can make the change. Run again with DEPLOYER_KEY to send it.')
-  process.exit(0)
+if (rootAddress) {
+  await client.simulateContract({
+    account: getAddress(rootAddress.toLowerCase()),
+    address: resolver,
+    abi: resolverAbi,
+    functionName: 'setText',
+    args: [dns, key, value],
+  })
+  console.log(`checked: ${rootAddress} can make this change`)
 }
-const wallet = createWalletClient({ account, chain, transport: http(rpc) })
-const hash = await wallet.writeContract({ ...request, account })
-console.log(`sent ${hash}, waiting…`)
-const receipt = await client.waitForTransactionReceipt({ hash })
-if (receipt.status !== 'success') throw new Error(`reverted: ${hash}`)
-const after = await readText(resolver, dns, key)
-console.log(`done: ${explorer ? `${explorer}/tx/${hash}` : hash}  (now ${JSON.stringify(after)})`)
+const quote = (v) => `'${String(v).split("'").join(`'"'"'`)}'`
+console.log('')
+console.log('Sign it with your root wallet (Foundry keystore, or swap --account root for --ledger):')
+console.log('')
+console.log(`cast send ${resolver} 'setText(bytes,string,string)' ${dns} ${quote(key)} ${quote(value)} --rpc-url ${quote(rpc)} --account root`)
+if (explorer) console.log(`\nThen check ${explorer}/address/${resolver}`)

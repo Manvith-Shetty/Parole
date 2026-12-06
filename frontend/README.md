@@ -31,10 +31,12 @@ default tasks, Autopilot's shop link and labels, and refresh intervals all come
 from `src/lib/config.ts`, which reads `.env.example`'s keys. Network names in
 the interface follow `VITE_ENS_CHAIN_ID` and `VITE_HEDERA_NETWORK`.
 `scripts/set-record.mjs` reads the same `.env`, so one file points both the
-dashboard and the script at a deployment:
+dashboard and the script at a deployment. It never takes a private key: it
+prints the `cast send ... --account root` command for your root wallet to sign
+(set `ROOT_ADDRESS` to simulate it first):
 
 ```bash
-DEPLOYER_KEY=0x... node scripts/set-record.mjs sub.agent.root quarantined 0
+node scripts/set-record.mjs sub.agent.root quarantined 0
 ```
 
 Its RPC comes from `ETH_RPC_URL` (or `SEPOLIA_RPC_URL` on Sepolia, then `VITE_ENS_RPC_URL`).

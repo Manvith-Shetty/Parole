@@ -239,7 +239,7 @@ fn claude_thinks_by_default(model: &str) -> bool {
 }
 
 fn claude_fallbacks(model: &str) -> bool {
-    ["claude-opus-5", "claude-sonnet-5-5", "claude-fable-5", "claude-mythos-5"].iter().any(|p| model.starts_with(p))
+    ["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-mythos-5-2"].contains(&model)
 }
 
 #[must_use]
@@ -506,7 +506,7 @@ impl Source {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct Update {
     pub provider: Provider,
     #[serde(default)]
@@ -515,6 +515,17 @@ pub struct Update {
     pub model: Option<String>,
     #[serde(default)]
     pub base_url: Option<String>,
+}
+
+impl std::fmt::Debug for Update {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Update")
+            .field("provider", &self.provider)
+            .field("api_key", &self.api_key.as_deref().map(mask))
+            .field("model", &self.model)
+            .field("base_url", &self.base_url)
+            .finish()
+    }
 }
 
 pub struct AiStore {
@@ -743,6 +754,9 @@ mod tests {
         assert_eq!(haiku["system"], "Plan jobs.");
         let old = claude_body("claude-haiku-4-5", &Ask { system: None, prompt: "hi", max_tokens: 64 });
         assert!(old.get("output_config").is_none() && old.get("system").is_none());
+        assert!(claude_body("claude-sonnet-5", &ask).get("fallbacks").is_none());
+        let update: Update = serde_json::from_str(r#"{"provider":"openai","api_key":"sk-very-secret-4321"}"#).unwrap();
+        assert!(!format!("{update:?}").contains("very-secret"));
     }
 
     #[test]
