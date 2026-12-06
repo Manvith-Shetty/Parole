@@ -170,11 +170,13 @@ flowchart LR
 - **`crates/gateway`**: the paid service. `GET /.well-known/x402` is the
   manifest (discovery), `POST /v1/quote` prices a prompt, and `POST /v1/infer`
   is gated by the mandate guard and then the x402 layer. It publishes receipts
-  and refusals to HCS. The model behind the paywall is real when `HF_TOKEN`
-  is set: Hugging Face's Inference Providers router (`HF_MODEL`, default
-  `meta-llama/Llama-3.1-8B-Instruct`; the demo providers serve Qwen3 4B and
-  Qwen3 235B). Any OpenAI-compatible server works via `OPENAI_BASE_URL`, and a
-  deterministic stub answers when neither is set. Payment settles only after
+  and refusals to HCS. The model behind the paywall is whatever you connect in
+  the dashboard (Settings → AI provider): Claude, OpenAI, Hugging Face's
+  Inference Providers router, or any OpenAI-compatible server. Keys are checked,
+  saved on the server next to its key file, and swapped in without a restart;
+  `HF_TOKEN` or `OPENAI_BASE_URL` in env still work as a fallback (the demo
+  providers serve Qwen3 4B and Qwen3 235B), and a deterministic stub answers
+  when nothing is connected. Payment settles only after
   the model answers: if it fails, the gateway returns 502 and nothing is
   charged.
 - **`crates/agent`**: the buyer. `agent` is the CLI; `agent-runner` is the same
@@ -237,8 +239,9 @@ cd frontend && npm install && npm run dev
 ```
 
 Or run one purchase from the terminal: `cd crates/agent && cargo run -p agent --bin agent`.
-Both payer and payee must be associated with the USDC token first
-(`cargo run -p agent --bin associate-token`).
+The agent's Hedera wallet is created by Leash (no key in env): fund the
+address shown on the Wallets page with a few HBAR and Leash opens it to USDC
+by itself. The payee must be associated with the USDC token.
 
 ### The policy engine
 
@@ -285,8 +288,8 @@ out credentials. `scripts/demo-providers.sh` starts one as `leash-compute`
 
 1. **Task → job.** The owner gives an agent a task in plain words ("Run a Redis
    cache for 10 minutes"). The runner plans it into a job the broker offers
-   (`image`, `command`, `minutes`): with `HF_TOKEN` set in `crates/agent/.env`,
-   a model (`PLANNER_MODEL`, default Qwen3 4B) proposes it, constrained to the
+   (`image`, `command`, `minutes`): with an AI provider connected on the runner
+   (Settings page, or `HF_TOKEN` and `PLANNER_MODEL` as a fallback), a model proposes it, constrained to the
    broker's image allowlist and time limit; otherwise keyword rules do. The
    planner only proposes.
 2. **Quote → authorize → pay.** Priced per minute, checked by the policy engine
@@ -403,8 +406,9 @@ from its `LeashAccount`:
 4. `LeashLedger` charges every ancestor and refuses anything over a limit,
    quarantined, or in an asset the tree doesn't allow
 
-Needs `UNISWAP_API_KEY`, `TRADER_KEY`, `LEASH_ACCOUNT`, `LEASH_LEDGER` and
-`ETH_RPC_URL`; `UNISWAP_CHAIN_ID` is `11155111` or `1`. `TRADE_MAX_USDC` caps
+Needs `UNISWAP_API_KEY`, `LEASH_ACCOUNT`, `LEASH_LEDGER` and `ETH_RPC_URL`
+(the trader wallet comes from the key file and is set on the account from the
+Wallets page); `UNISWAP_CHAIN_ID` is `11155111` or `1`. `TRADE_MAX_USDC` caps
 any single trade. Integration code: [`crates/agent/src/uniswap.rs`](crates/agent/src/uniswap.rs),
 [`crates/agent/src/bin/agent_runner/trader.rs`](crates/agent/src/bin/agent_runner/trader.rs),
 [`contracts/src/LeashAccount.sol`](contracts/src/LeashAccount.sol). Feedback for

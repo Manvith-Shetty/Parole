@@ -32,26 +32,29 @@ swap through the Uniswap API proxy on each network.
 ## 2. Simulate, then deploy
 
 ```sh
-export DEPLOYER_KEY=0x...
-export WATCHER_ADDRESS=0x...
-export TRADER_ADDRESS=0x...
-export FIXER_ADDRESS=0x...
-export SUB_SIGNER=0x...
-export AGENT_SIGNER=0x...
+cast wallet import root --interactive
 export TREE_VERSION=leash-v2
 
-forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL"
-forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --broadcast --slow
+forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --account root
+forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --account root --broadcast --slow
 ```
+
+No private key goes in an env var: `--account` reads Foundry's encrypted
+keystore, and `--ledger` signs on a hardware wallet. The deploying account owns
+the tree, so use the same wallet you connect in the dashboard.
 
 The first command is a dry run that prints the addresses and the gas estimate.
 Mainnet costs about 13.6M gas, around 0.08 ETH at 6 gwei. Sepolia costs almost
 nothing.
 
-`ROOT_SIGNER`, `AGENT_SIGNER` and `SUB_SIGNER` set the `signer` text record on
-each name. The gateway then only accepts a payment for that name when the
-runner signs it with the matching key (`AGENT_KEYS`). Change `TREE_VERSION` to
-deploy a second tree from the same deployer.
+The watcher, trader and fixer default to the deploying account and the
+`signer` records start empty. After the runner starts, the dashboard's Wallets
+page swaps them for the wallets Leash generated in its key file, in one
+"Authorize": the `signer` record on each name, the watcher role on each
+resolver (older watchers are revoked), and the trader on the `LeashAccount`.
+`WATCHER_ADDRESS`, `TRADER_ADDRESS`, `FIXER_ADDRESS`, `ROOT_SIGNER`,
+`AGENT_SIGNER` and `SUB_SIGNER` still override them at deploy time. Change
+`TREE_VERSION` to deploy a second tree from the same account.
 
 The script prints:
 
@@ -78,14 +81,16 @@ A `0` first value means the trade would pass the mandate.
 
 ```sh
 LEASH_RPC_URL=$ETH_RPC_URL LEASH_TOP_REGISTRY=$TOP LEASH_LEAF=sub.agent.root \
-  cargo test -p mandate --test live_sepolia -- --ignored --nocapture
+  cargo test -p mandate --test live_sepolia -- --ignored --nocapture --test-threads=1
 ```
 
-Add `LEASH_WATCHER_KEY` to also quarantine and clear the leaf for real (this
-sends two transactions from the watcher).
+Add `LEASH_KEY_FILE` (the runner's key file) to also check the `signer` records
+against it and to quarantine and clear the leaf for real with the generated
+watcher (two transactions). Run with `--test-threads=1` so the two tests don't
+race on the leaf.
 
 ## 4. Revoke
 
-`cast send $TOP 'unregister(uint256)' $(cast keccak root) --private-key $DEPLOYER_KEY`
+`cast send $TOP 'unregister(uint256)' $(cast keccak root) --account root`
 takes the whole tree dark: the gateway refuses every payment and the ledger
 refuses every swap, both naming `root` as the blocker.
