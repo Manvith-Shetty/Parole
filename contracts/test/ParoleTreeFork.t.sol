@@ -10,6 +10,7 @@ interface TreeVm {
     }
 
     function warp(uint256) external;
+    function skip(bool) external;
     function prank(address) external;
     function recordLogs() external;
     function getRecordedLogs() external returns (Log[] memory);
@@ -83,8 +84,8 @@ contract ParoleTreeForkTest is ParoleTree {
         return EnsText.read(resolver, EnsText.encode(name), key);
     }
 
-    function testTreeResolvesLiveRecords() public view {
-        if (!live) return;
+    function testTreeResolvesLiveRecords() public {
+        vm.skip(!live);
         require(keccak256(bytes(_text(address(t.rSub), "sub.agent.root", "swapBudget"))) == keccak256(bytes(p.swapBudgetSub)), "sub swapBudget");
         require(keccak256(bytes(_text(address(t.rAgent), "agent.root", "allowedServices"))) == keccak256("inference,compute,ops,swap"), "services");
         require(keccak256(bytes(_text(address(t.rRoot), "root", "signer"))) == keccak256(bytes(_toHex(SIGNER))), "signer");
@@ -93,8 +94,20 @@ contract ParoleTreeForkTest is ParoleTree {
         require(t.agentReg.getResolver("sub") == address(t.rSub), "sub resolver");
     }
 
+    function testAgentContextRecordsResolve() public {
+        vm.skip(!live);
+        require(keccak256(bytes(_text(address(t.rRoot), "root", "agent-context"))) == keccak256(bytes(_agentContext("root", n.mainnet))), "root context");
+        require(keccak256(bytes(_text(address(t.rAgent), "agent.root", "agent-context"))) == keccak256(bytes(_agentContext("agent.root", n.mainnet))), "agent context");
+        string memory sub = _text(address(t.rSub), "sub.agent.root", "agent-context");
+        string memory expected = n.mainnet
+            ? "Parole sub-agent under agent.root, with the trader ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on Ethereum mainnet through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against agent.root and root. The watcher can set quarantined, which shrinks those limits."
+            : "Parole sub-agent under agent.root, with the trader ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on Sepolia through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against agent.root and root. The watcher can set quarantined, which shrinks those limits.";
+        require(keccak256(bytes(sub)) == keccak256(bytes(expected)), "sub context");
+        require(bytes(_text(address(t.rSub), "sub.agent.root", "agent-endpoint[mcp]")).length == 0, "no endpoint");
+    }
+
     function testWatcherCanQuarantineButNotRaiseBudget() public {
-        if (!live) return;
+        vm.skip(!live);
         bytes memory dns = EnsText.encode("sub.agent.root");
         vm.prank(WATCHER);
         t.rSub.setText(dns, "quarantined", "news:abc");
@@ -105,7 +118,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testOwnerCanSwapTheWatcher() public {
-        if (!live) return;
+        vm.skip(!live);
         address next = address(0x7A1E8);
         bytes memory setter = abi.encodeCall(IEnsPermissionedResolver.setText, ("", "quarantined", ""));
         vm.recordLogs();
@@ -125,7 +138,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testRegistrarRefusesStrangersAndRicherChildren() public {
-        if (!live) return;
+        vm.skip(!live);
         vm.prank(address(0xBAD));
         (bool ok,) = address(t.registrar).call(
             abi.encodeCall(
@@ -143,8 +156,8 @@ contract ParoleTreeForkTest is ParoleTree {
         require(!ok, "child richer than parent");
     }
 
-    function testDryRunReadsTheLiveTree() public view {
-        if (!live) return;
+    function testDryRunReadsTheLiveTree() public {
+        vm.skip(!live);
         (ParoleLedger.Reason reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
         require(reason == ParoleLedger.Reason.Ok, "dry run ok");
         (reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000_000_000, n.usdc, n.weth);
@@ -152,7 +165,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testRealBuyThroughTheApiProxy() public {
-        if (!live) return;
+        vm.skip(!live);
         uint256 amountIn = 1_000_000;
         bytes[] memory inputs = new bytes[](1);
         inputs[0] = abi.encode(address(t.traderAccount), amountIn, uint256(1), abi.encodePacked(n.usdc, uint24(500), n.weth), false, new uint256[](0));
@@ -168,7 +181,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testQuarantineShrinksTradesOnChain() public {
-        if (!live) return;
+        vm.skip(!live);
         vm.prank(WATCHER);
         t.rSub.setText(EnsText.encode("sub.agent.root"), "quarantined", "news:pump");
         (ParoleLedger.Reason reason, string memory blocker,) =
@@ -189,7 +202,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testMainnetSellIsPriceCheckedByChainlink() public {
-        if (!live || !n.mainnet) return;
+        vm.skip(!live || !n.mainnet);
         IWethT(n.weth).deposit{value: 0.01 ether}();
         require(IErc20T(n.weth).transfer(address(t.traderAccount), 0.01 ether), "fund weth");
 
@@ -208,7 +221,7 @@ contract ParoleTreeForkTest is ParoleTree {
     }
 
     function testRevokingRootStopsTrading() public {
-        if (!live) return;
+        vm.skip(!live);
         t.top.unregister(uint256(keccak256("root")));
         (ParoleLedger.Reason reason, string memory blocker,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
         require(reason == ParoleLedger.Reason.Expired, "revoked");

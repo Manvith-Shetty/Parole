@@ -152,9 +152,10 @@ abstract contract ParoleTree {
         string memory swapBudget,
         string memory swapMax,
         string memory quarantineSwapMax,
-        address signer
+        address signer,
+        string memory context
     ) internal pure returns (bytes[] memory c) {
-        c = new bytes[](13);
+        c = new bytes[](14);
         c[0] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "budget", paymentBudget));
         c[1] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "maxPerCall", paymentBudget));
         c[2] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "ratePerMinute", paymentBudget));
@@ -168,6 +169,34 @@ abstract contract ParoleTree {
         c[10] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "quarantineSwapMaxPerCall", quarantineSwapMax));
         c[11] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "signer", signer == address(0) ? "" : _toHex(signer)));
         c[12] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "description", "Parole agent mandate"));
+        c[13] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "agent-context", context));
+    }
+
+    function _agentContext(string memory name, bool mainnet) internal pure returns (string memory) {
+        string memory chain = mainnet ? "Ethereum mainnet" : "Sepolia";
+        bytes32 h = keccak256(bytes(name));
+        if (h == keccak256("root")) {
+            return string.concat(
+                "Parole mandate root, owned by the operator's wallet. It is the top of the tree: every payment and swap by agent.root and sub.agent.root is also checked against its limits. budget covers x402 payments in USDC on Hedera. swapBudget covers Uniswap trades between USDC and WETH on ",
+                chain,
+                ". The watcher can set quarantined, which shrinks those limits."
+            );
+        }
+        if (h == keccak256("agent.root")) {
+            return string.concat(
+                "Parole agent under root, with the fixer ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on ",
+                chain,
+                " through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against root. The watcher can set quarantined, which shrinks those limits."
+            );
+        }
+        if (h == keccak256("sub.agent.root")) {
+            return string.concat(
+                "Parole sub-agent under agent.root, with the trader ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on ",
+                chain,
+                " through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against agent.root and root. The watcher can set quarantined, which shrinks those limits."
+            );
+        }
+        revert("ParoleTree: unknown name");
     }
 
     function _grants(address owner) internal pure returns (EnsGrant[] memory g) {
@@ -208,11 +237,11 @@ abstract contract ParoleTree {
         t.agentReg = _registry(n, a.owner, keccak256(abi.encode(version, "agent")));
 
         t.rRoot = _resolver(n, a.owner, keccak256(abi.encode(version, "root")),
-            _records(dnsRoot, p.paymentBudgetRoot, "inference,compute,ops,swap", p.swapBudgetRoot, p.swapMaxRoot, p.quarantineSwapMax, a.rootSigner));
+            _records(dnsRoot, p.paymentBudgetRoot, "inference,compute,ops,swap", p.swapBudgetRoot, p.swapMaxRoot, p.quarantineSwapMax, a.rootSigner, _agentContext("root", n.mainnet)));
         t.rAgent = _resolver(n, a.owner, keccak256(abi.encode(version, "agent")),
-            _records(dnsAgent, p.paymentBudgetAgent, "inference,compute,ops,swap", p.swapBudgetAgent, p.swapMaxAgent, p.quarantineSwapMax, a.agentSigner));
+            _records(dnsAgent, p.paymentBudgetAgent, "inference,compute,ops,swap", p.swapBudgetAgent, p.swapMaxAgent, p.quarantineSwapMax, a.agentSigner, _agentContext("agent.root", n.mainnet)));
         t.rSub = _resolver(n, a.owner, keccak256(abi.encode(version, "sub")),
-            _records(dnsSub, p.paymentBudgetSub, "inference,swap", p.swapBudgetSub, p.swapMaxSub, p.quarantineSwapMax, a.subSigner));
+            _records(dnsSub, p.paymentBudgetSub, "inference,swap", p.swapBudgetSub, p.swapMaxSub, p.quarantineSwapMax, a.subSigner, _agentContext("sub.agent.root", n.mainnet)));
 
         t.registrar = new MandateRegistrar(IENSRegistry(address(t.top)));
         t.rootReg.grantRootRoles(ROLE_REGISTRAR | ROLE_RENEW, address(t.registrar));
