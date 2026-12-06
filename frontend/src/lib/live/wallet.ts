@@ -51,6 +51,17 @@ export async function connect(): Promise<Address> {
   return getAddress(account)
 }
 
+export async function sendValue(to: Address, value: bigint): Promise<Sent> {
+  const wallet = walletClient()
+  await ensureChain(wallet)
+  const [account] = await wallet.getAddresses()
+  if (!account) throw new Error('Connect a wallet first.')
+  const hash = await wallet.sendTransaction({ account, to, value, chain: ensChain })
+  const receipt = await client.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error(`Transaction ${hash} reverted.`)
+  return { hash, block: receipt.blockNumber }
+}
+
 export async function currentAccount(): Promise<Address | undefined> {
   if (!window.ethereum) return undefined
   const [account] = await walletClient().getAddresses()
@@ -95,7 +106,7 @@ export interface Sent {
   block: bigint
 }
 
-async function send(request: Parameters<typeof client.simulateContract>[0]): Promise<Sent> {
+export async function send(request: Parameters<typeof client.simulateContract>[0]): Promise<Sent> {
   const wallet = walletClient()
   await ensureChain(wallet)
   const [account] = await wallet.getAddresses()

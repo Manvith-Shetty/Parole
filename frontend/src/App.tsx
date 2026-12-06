@@ -12,6 +12,7 @@ import { Services } from './pages/Services'
 import { Settings } from './pages/Settings'
 import { Autopilot } from './pages/Autopilot'
 import { Trading } from './pages/Trading'
+import { Wallets } from './pages/Wallets'
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
                 <Route path="services" element={<Services />} />
                 <Route path="autopilot" element={<Autopilot />} />
                 <Route path="trading" element={<Trading />} />
+                <Route path="wallets" element={<Wallets />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>

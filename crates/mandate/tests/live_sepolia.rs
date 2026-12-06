@@ -59,8 +59,8 @@ async fn watcher_quarantines_and_clears_the_live_leaf() {
     let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
     let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
     let leaf = env("LEASH_LEAF");
-    let watcher = mandate::EnsQuarantiner::new(rpc.clone(), registry, &env("LEASH_WATCHER_KEY"))
-        .expect("bad watcher key");
+    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("LEASH_KEY_FILE"))).expect("key file");
+    let watcher = mandate::EnsQuarantiner::with_signer(rpc.clone(), registry, keys.signer(mandate::keys::WATCHER));
 
     watcher.set(&leaf, Some("news:live-test")).await.expect("quarantine write");
     assert_eq!(watcher.get(&leaf).await.unwrap(), "news:live-test");
@@ -71,4 +71,19 @@ async fn watcher_quarantines_and_clears_the_live_leaf() {
     assert!(mandate::quarantine_reason(&watcher.get(&leaf).await.unwrap()).is_none());
     let node = http(rpc, registry).resolve(&leaf).await.unwrap();
     assert!(node.quarantined.is_none());
+}
+
+#[tokio::test]
+#[ignore]
+async fn signer_records_match_the_key_file() {
+    let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
+    let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
+    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("LEASH_KEY_FILE"))).expect("key file");
+    for name in ["root", "agent.root", "sub.agent.root"] {
+        let node = http(rpc.clone(), registry).resolve(name).await.unwrap();
+        let recorded: mandate::Address = node.signer.as_deref().expect("no signer record").parse().unwrap();
+        assert_eq!(recorded, keys.agent_key(name).address(), "{name}");
+        let signature = keys.agent_key(name).sign("q-live", name).unwrap();
+        assert_eq!(mandate::recover_agent("q-live", name, &signature), Some(recorded), "{name}");
+    }
 }

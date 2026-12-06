@@ -75,7 +75,7 @@ impl Runner {
             "key_file": self.keys.path().display().to_string(),
             "watcher": self.keys.address(mandate::keys::WATCHER).to_string(),
             "trader": self.keys.address(mandate::keys::TRADER).to_string(),
-            "fixer": self.keys.address(mandate::keys::FIXER).to_string(),
+            "trader_account": get_from_env_unsafe::<String>("LEASH_ACCOUNT").ok().filter(|v| !v.trim().is_empty()),
             "signers": signers,
             "hedera": self.hedera.describe(),
             "quarantine": self.watcher.mode(),

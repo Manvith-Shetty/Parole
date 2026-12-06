@@ -12,6 +12,7 @@ import {
   IconServices,
   IconSettings,
   IconSpending,
+  IconWallet,
 } from './icons'
 
 const NAV = [
@@ -20,6 +21,7 @@ const NAV = [
   { to: '/services', label: 'Services', Icon: IconServices },
   { to: '/autopilot', label: 'Autopilot', Icon: IconAutopilot },
   { to: '/trading', label: 'Trading', Icon: IconSpending },
+  { to: '/wallets', label: 'Wallets', Icon: IconWallet },
   { to: '/policies', label: 'Policies', Icon: IconPolicies },
   { to: '/activity', label: 'Activity', Icon: IconActivity },
   { to: '/settings', label: 'Settings', Icon: IconSettings },

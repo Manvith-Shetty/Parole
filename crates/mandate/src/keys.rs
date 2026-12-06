@@ -12,7 +12,6 @@ pub const DEFAULT_KEY_FILE: &str = ".leash/keys.json";
 
 pub const WATCHER: &str = "watcher";
 pub const TRADER: &str = "trader";
-pub const FIXER: &str = "fixer";
 pub const HEDERA: &str = "hedera";
 
 #[derive(Serialize, Deserialize)]

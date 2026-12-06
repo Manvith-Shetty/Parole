@@ -62,6 +62,16 @@ export function IconPolicies({ className }: { className?: string }) {
   )
 }
 
+export function IconWallet({ className }: { className?: string }) {
+  return (
+    <svg {...props} className={className} aria-hidden>
+      <rect x="2" y="4" width="12" height="9" rx="1.6" />
+      <path d="M2 6.5h9.5a1.5 1.5 0 0 1 0 3H2" />
+      <path d="M4.5 4 10.5 2.2" />
+    </svg>
+  )
+}
+
 export function IconServices({ className }: { className?: string }) {
   return (
     <svg {...props} className={className} aria-hidden>
