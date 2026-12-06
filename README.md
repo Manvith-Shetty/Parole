@@ -1,4 +1,4 @@
-# Leash
+# Parole
 
 <p align="center">
 
@@ -8,7 +8,7 @@
 
 **AI agents that keep your infrastructure running and pay for what they use, without ever going past the limits you set.**
 
-**A mock infra has been deployed on a DigitalOcean droplet containing a web server, a Python API and Redis which our leash will monitor 24x7.
+**A mock infra has been deployed on a DigitalOcean droplet containing a web server, a Python API and Redis which our parole will monitor 24x7.
 Want to access it?** <a href="http://167.172.153.80:8088/">Mock Infra link</a>
 
 Picture an app that breaks at 3am. Instead of paging someone, a small team of
@@ -17,16 +17,16 @@ also rent servers when a job needs one and buy AI answers when they need to
 think something through.
 
 The catch with letting agents spend money is that nothing stops them from
-spending all of it. That's the part Leash handles. Each agent gets its own
+spending all of it. That's the part Parole handles. Each agent gets its own
 name, and that name carries its rules: how much it can spend, how much per
 request, what kinds of services it can buy, and when its permission runs out.
 
 Agents can create helper agents, but a helper can never get more money or more
-time than the agent that made it. Before any payment goes through, Leash checks
+time than the agent that made it. Before any payment goes through, Parole checks
 the rules of the paying agent *and* of every agent above it. If any one of them
 says no, no money moves.
 
-<img width="1683" height="1041" alt="Leash Dashboard" src="https://github.com/user-attachments/assets/761343f4-a658-4b9d-8956-4e1adeb8dcff" /> <br/>
+<img width="1683" height="1041" alt="Parole Dashboard" src="https://github.com/user-attachments/assets/761343f4-a658-4b9d-8956-4e1adeb8dcff" /> <br/>
 
 ### What the agents do in this repo
 
@@ -67,7 +67,7 @@ Ethereum mainnet and Sepolia. One script deploys it on either network:
 | Ethereum mainnet | UserRegistryFactory `0x6B9B…053F`, VerifiableFactory `0x7751…30D2`, UserRegistry `0x3269…E2df`, PermissionedResolver `0x565b…57C5` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x2361…De85` | Chainlink ETH/USD `0x5f4e…8419` |
 | Sepolia | VerifiableFactory `0xDa70…2991`, UserRegistry `0x0822…a126`, PermissionedResolver `0x115e…2b2C` | API proxy `0x0000…Affad`, Universal Router 2.1.2 `0x7E4f…43f3` | left unset: Chainlink has ETH/USD here (`0x694A…5306`), but Sepolia's USDC/WETH pool trades about 97% away from it, so every swap would fail the loss check. Buys are charged by their USDC outflow; sells are refused |
 
-Full addresses are in [`contracts/script/LeashTree.sol`](contracts/script/LeashTree.sol).
+Full addresses are in [`contracts/script/ParoleTree.sol`](contracts/script/ParoleTree.sol).
 
 The September tree (registry `0x51d3…7838` on Sepolia) was built on the ENSv2
 beta, whose resolvers had a `text(bytes32,string)` getter. The production
@@ -86,7 +86,7 @@ tree, not that one. It stays on chain as the record of what was built before.
 | AI agents as namespaces | each agent (diagnoser, repairer, trader) acts under its own name |
 
 Known gap: the tree is standalone, not mounted under the ENS root, so the
-Universal Resolver can't reach it. Leash walks its own registries.
+Universal Resolver can't reach it. Parole walks its own registries.
 
 ## How it works
 
@@ -94,15 +94,15 @@ Universal Resolver can't reach it. Leash walks its own registries.
   parent.budget` (read live through the parent's resolver) and `child.expiry ≤
   parent.expiry`, checks the target registry really is the parent's subregistry,
   and mints with a bitmap that omits transfer roles.
-- **`contracts/src/LeashLedger.sol`**: walks the tree on chain for a swap and
+- **`contracts/src/ParoleLedger.sol`**: walks the tree on chain for a swap and
   charges `swapBudget` at every ancestor; refuses on quarantine, unknown assets,
   per-call and total limits, and expiry, naming the blocking ancestor.
-- **`contracts/src/LeashAccount.sol`**: the trading agent's account. The agent's
+- **`contracts/src/ParoleAccount.sol`**: the trading agent's account. The agent's
   key can only call `swap`. Each swap is checked on its balance changes, not on
   the calldata, so any Uniswap route works, and nothing but the input token may
   leave. Sells are valued with Chainlink and capped by `maxLossBps`.
 - **`contracts/src/EnsText.sol`**: reads text records the production way.
-- **`contracts/script/LeashTree.sol`**: the shared builder behind the deploy
+- **`contracts/script/ParoleTree.sol`**: the shared builder behind the deploy
   script and the fork tests, with per-chain addresses and limits.
 - **`crates/mandate`**: `MandateGuard` walks the ancestor chain fresh on every
   payment; `EnsResolver` follows real `getSubregistry` pointers;
@@ -117,13 +117,13 @@ Universal Resolver can't reach it. Leash walks its own registries.
 ```sh
 cargo test --workspace
 cd contracts && forge test
-forge test --match-contract LeashTreeFork --fork-url https://ethereum-rpc.publicnode.com
+forge test --match-contract ParoleTreeFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
 Against a deployed tree:
 
 ```sh
-LEASH_RPC_URL=$ETH_RPC_URL LEASH_TOP_REGISTRY=0x... LEASH_LEAF=sub.agent.root \
+PAROLE_RPC_URL=$ETH_RPC_URL PAROLE_TOP_REGISTRY=0x... PAROLE_LEAF=sub.agent.root \
   cargo test -p mandate --test live_sepolia -- --ignored --nocapture
 
 MANDATE_MODE=ens ETH_RPC_URL=... MANDATE_REGISTRY_ADDRESS=0x... cargo run -p gateway
@@ -225,7 +225,7 @@ sequenceDiagram
 #    MANDATE_MODE=ens, HCS keys; see .env.example)
 cd crates/gateway && cargo run -p gateway
 
-# 2. Providers B, C (inference), leash-compute (containers) and leash-ops
+# 2. Providers B, C (inference), parole-compute (containers) and parole-ops
 #    (repairs on demo/shop, which it brings up): same binary, other names,
 #    categories and prices. Each announces itself on HCS.
 scripts/demo-providers.sh
@@ -239,20 +239,20 @@ cd frontend && npm install && npm run dev
 ```
 
 Or run one purchase from the terminal: `cd crates/agent && cargo run -p agent --bin agent`.
-The agent's Hedera wallet is created by Leash (no key in env): fund the
-address shown on the Wallets page with a few HBAR and Leash opens it to USDC
+The agent's Hedera wallet is created by Parole (no key in env): fund the
+address shown on the Wallets page with a few HBAR and Parole opens it to USDC
 by itself. The payee must be associated with the USDC token.
 
 ### The policy engine
 
-Leash decides; the agent only asks. Before any price is named, the gateway's
+Parole decides; the agent only asks. Before any price is named, the gateway's
 policy engine (`crates/mandate`, `MandateGuard`) walks the agent's ENS chain
 root to leaf and runs these checks against every node:
 
 | Check | Rule |
 |---|---|
 | Agent active | the name resolves in the tree |
-| Signed by the agent | when the name has a `signer` record (always on mainnet), the request carries that key's signature over `leash:{quote}:{agent}` |
+| Signed by the agent | when the name has a `signer` record (always on mainnet), the request carries that key's signature over `parole:{quote}:{agent}` |
 | Not expired or revoked | the node's ENS expiry is in the future |
 | Not quarantined | if `quarantined` is set, only `quarantineAllows` services pass, up to `quarantineMaxPerCall` |
 | Service permitted | the provider's category is in `allowedServices` |
@@ -271,7 +271,7 @@ can't both slip through.
 ### Discovery
 
 Every gateway announces itself on the HCS topic when it starts
-(`leash.service.announce.v1`: provider, category, model, base URL, pricing).
+(`parole.service.announce.v1`: provider, category, model, base URL, pricing).
 The agent runner discovers providers by replaying the topic (plus any in
 `PROVIDERS`), fetches each live manifest, keeps the ones selling the requested
 category, quotes them, and asks each one's policy engine, cheapest first, until
@@ -283,7 +283,7 @@ sell inference at other prices, D sells compute, which no agent's policy allows.
 The same payment and policy path sells containers, not only tokens. A gateway
 started with `COMPUTE_BACKEND=docker` becomes a **compute broker**: it rents
 containers on the local Docker daemon, prepaid by the minute, and never hands
-out credentials. `scripts/demo-providers.sh` starts one as `leash-compute`
+out credentials. `scripts/demo-providers.sh` starts one as `parole-compute`
 (port 4024, $0.0002/min).
 
 1. **Task → job.** The owner gives an agent a task in plain words ("Run a Redis
@@ -309,7 +309,7 @@ container starts, and a container whose agent is quarantined away from
 `compute` is torn down like a revoked one.
 
 To let an agent buy compute, add `compute` to its `allowedServices` and every
-parent's (only root can write records). The script finds each resolver and
+                                                                                      parent's (only root can write records). The script finds each resolver and
 prints a `cast send ... --account root` command for your root wallet to sign;
 no key goes in env:
 
@@ -327,7 +327,7 @@ and is denied, which is the other half of the demo.
 `demo/shop` is a small Docker Compose app: `web` (front end on :8088) proxies
 `/api` to `api`, which keeps its counter in `cache` (Redis). Nothing restarts
 on its own. A gateway started with `OPS_COMPOSE_FILE` becomes an **ops
-provider** (`leash-ops`, port 4025): it brings the stack up, reports its health
+provider** (`parole-ops`, port 4025): it brings the stack up, reports its health
 for free (`GET /v1/ops/health`: container states, healthchecks, recent logs,
 an end-to-end probe) and sells a small menu of repairs over x402 at $0.0005
 each: `start`, `restart`, `unpause` or `recreate`, on a service of that stack
@@ -351,7 +351,7 @@ instead of paying again. Every payment is policy-checked and on HCS; repair
 receipts carry what was run (`resource: "start cache"`).
 
 Break it from the page (Kill the Redis cache, Stop the API, Freeze the web
-server) or from a terminal (`docker compose -p leash-shop kill cache`). To let
+server) or from a terminal (`docker compose -p parole-shop kill cache`). To let
 `agent.root` repair, add `ops` along its chain:
 
 ```sh
@@ -368,7 +368,7 @@ One incident costs about $0.0013: a diagnosis (~$0.0008) and one repair.
 
 ## Quarantine
 
-An agent that reads untrusted text can be steered by it. Leash treats that as
+An agent that reads untrusted text can be steered by it. Parole treats that as
 a change of authority, not a prompt problem: before an agent reads logs, news
 or anything else from outside, a **watcher** key writes `quarantined` on its
 ENS name (with where the text came from). From then on, at that name and every
@@ -376,13 +376,13 @@ name under it:
 
 - only the services in `quarantineAllows` can be bought, up to
   `quarantineMaxPerCall` (it can still pay to think, but not to act)
-- swaps are capped at `quarantineSwapMaxPerCall` by `LeashLedger` on chain
+- swaps are capped at `quarantineSwapMaxPerCall` by `ParoleLedger` on chain
 - the record is cleared (`0`) only after a decision made from trusted data
 
 The watcher can write `quarantined` and nothing else, so it can freeze an
 agent but never raise a limit. If the quarantine write fails, the tainted step
 is skipped, never run with full authority. Every quarantine and every clear is
-also published to the HCS topic (`leash.quarantine.v1`: agent, reason, why,
+also published to the HCS topic (`parole.quarantine.v1`: agent, reason, why,
 and the Ethereum transaction that wrote it), so the Hedera trail shows when an
 agent lost authority and when it got it back.
 
@@ -397,32 +397,32 @@ can watch the injected repair get dropped.
 The trading agent (`POST /v1/trade` on the runner, or the dashboard's Trading
 page) gets its price from the Uniswap Trading API, reads news as untrusted
 (quarantine first), buys a decision over x402 on Hedera, and sends the swap
-from its `LeashAccount`:
+from its `ParoleAccount`:
 
 1. the API returns calldata for the approval proxy (`x-permit2-disabled`)
 2. the runner simulates it; a ledger refusal is still sent, so it is visible
    on chain with its reason
-3. `LeashAccount` approves exactly the amount, makes the call, resets the
+3. `ParoleAccount` approves exactly the amount, makes the call, resets the
    approval to 0, and checks the balances moved as promised
-4. `LeashLedger` charges every ancestor and refuses anything over a limit,
+4. `ParoleLedger` charges every ancestor and refuses anything over a limit,
    quarantined, or in an asset the tree doesn't allow
 
-Needs `UNISWAP_API_KEY`, `LEASH_ACCOUNT`, `LEASH_LEDGER` and `ETH_RPC_URL`
+Needs `UNISWAP_API_KEY`, `PAROLE_ACCOUNT`, `PAROLE_LEDGER` and `ETH_RPC_URL`
 (the trader wallet comes from the key file and is set on the account from the
 Wallets page); `UNISWAP_CHAIN_ID` is `11155111` or `1`. `TRADE_MAX_USDC` caps
 any single trade. Integration code: [`crates/agent/src/uniswap.rs`](crates/agent/src/uniswap.rs),
 [`crates/agent/src/bin/agent_runner/trader.rs`](crates/agent/src/bin/agent_runner/trader.rs),
-[`contracts/src/LeashAccount.sol`](contracts/src/LeashAccount.sol). Feedback for
+[`contracts/src/ParoleAccount.sol`](contracts/src/ParoleAccount.sol). Feedback for
 Uniswap is in [FEEDBACK.md](FEEDBACK.md).
 
 ## Demo (≤5 min), all from the dashboard
 
 1. **Overview**: the tree, the shared wallet's USDC balance, the HCS trail.
 2. **Give `sub.agent.root` an inference task**: four providers are discovered
-   on the HCS registry, three quote per token, Leash approves the cheapest
+   on the HCS registry, three quote per token, Parole approves the cheapest
    (every check ✓), the agent pays it over x402, Blocky402 settles USDC on
    Hedera, the result comes back, and the receipt is confirmed on HCS.
-3. **Give it a compute task**: the job is planned and quoted, and Leash denies
+3. **Give it a compute task**: the job is planned and quoted, and Parole denies
    it: compute isn't in `sub.agent.root`'s `allowedServices`. Nothing is
    signed. **Policies → simulator** shows the same decision without a task.
 4. **Give `agent.root` "Run a Redis cache for 10 minutes"**: approved, paid, and

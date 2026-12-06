@@ -824,7 +824,7 @@ mod tests {
 
     fn offer() -> OpsOffer {
         OpsOffer {
-            project: "leash-shop".into(),
+            project: "parole-shop".into(),
             per_action: 500,
             actions: vec!["start".into(), "restart".into(), "unpause".into(), "recreate".into()],
             services: vec!["cache".into(), "api".into(), "web".into()],
@@ -838,7 +838,7 @@ mod tests {
 
     fn stack(services: Vec<ServiceHealth>, probe: Option<u16>) -> InfraHealth {
         InfraHealth {
-            project: "leash-shop".into(),
+            project: "parole-shop".into(),
             healthy: false,
             services,
             probe: Probe { url: "http://localhost:8088/api/visits".into(), status: probe, ms: 3, error: None },

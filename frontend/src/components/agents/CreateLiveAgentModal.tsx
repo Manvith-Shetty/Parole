@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../../app/toast'
 import { treeAsset, toAtomic } from '../../lib/live/adapter'
 import { explain, toLabel, type CreateStep } from '../../lib/live/wallet'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { config, roundAsset } from '../../lib/config'
 import { cx, formatDate, money, ratio } from '../../lib/utils'
 import { Button } from '../common/Button'
@@ -24,7 +24,7 @@ export function CreateLiveAgentModal({
   onClose: () => void
   parentId?: string
 }) {
-  const { agents, index, live } = useLeash()
+  const { agents, index, live } = useParole()
   const { push } = useToast()
   const navigate = useNavigate()
 

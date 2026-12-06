@@ -14,10 +14,10 @@ use tokio::sync::{Mutex, mpsc};
 use crate::hcs::{HcsMessage, now_rfc3339};
 use crate::mandate_guard::AnyResolver;
 
-const LABEL_PROVIDER: &str = "leash.provider";
-const LABEL_AGENT: &str = "leash.agent";
-const LABEL_QUOTE: &str = "leash.quote";
-const LABEL_EXPIRES: &str = "leash.expires";
+const LABEL_PROVIDER: &str = "parole.provider";
+const LABEL_AGENT: &str = "parole.agent";
+const LABEL_QUOTE: &str = "parole.quote";
+const LABEL_EXPIRES: &str = "parole.expires";
 const MAX_COMMAND_CHARS: usize = 500;
 
 #[derive(Debug, Clone)]
@@ -120,7 +120,7 @@ impl Broker {
         let expires = OffsetDateTime::now_utc() + time::Duration::minutes(i64::try_from(job.minutes)?);
         let expires_at = expires.format(&Rfc3339)?;
         let short = &uuid::Uuid::new_v4().simple().to_string()[..8];
-        let name = format!("leash-{}-{short}", self.provider);
+        let name = format!("parole-{}-{short}", self.provider);
 
         let mut args: Vec<String> = [
             "run", "-d", "--name", &name,
@@ -189,7 +189,7 @@ impl Broker {
         }
         tracing::info!(resource = %id, agent = %tracked.resource.agent, %reason, "container torn down");
         let event = ComputeEvent {
-            kind: "leash.compute.teardown.v1".into(),
+            kind: "parole.compute.teardown.v1".into(),
             provider: self.provider.clone(),
             resource: id.to_owned(),
             agent: tracked.resource.agent,
@@ -366,14 +366,14 @@ mod tests {
     async fn a_container_runs_until_its_paid_time_ends() {
         let b = Arc::new(broker());
         let mut j = job("alpine:3.20", 1);
-        j.command = "echo leash-broker-test; sleep 300".into();
+        j.command = "echo parole-broker-test; sleep 300".into();
         let started = b.provision("sub.agent.root", "q1", &j).await.expect("docker run");
         tokio::time::sleep(Duration::from_millis(800)).await;
 
         let listed = b.list().await;
         let found = listed.iter().find(|r| r.id == started.id).expect("listed");
         assert_eq!(found.status, "running");
-        assert!(found.logs.contains("leash-broker-test"), "logs: {:?}", found.logs);
+        assert!(found.logs.contains("parole-broker-test"), "logs: {:?}", found.logs);
 
         let ext = JobSpec { image: String::new(), command: String::new(), minutes: 2, extend: Some(started.id.clone()) };
         assert!(b.provision("someone.else", "q2", &ext).await.is_err());

@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { config, hashscanUrl, NETWORK_LABEL } from '../../lib/config'
 import { treeAsset } from '../../lib/live/adapter'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { cx, money } from '../../lib/utils'
 import {
   IconActivity,
@@ -28,7 +28,7 @@ const NAV = [
 ]
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { network, live } = useLeash()
+  const { network, live } = useParole()
 
   return (
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r border-line bg-[#0a0b0e]">
@@ -107,7 +107,7 @@ function SourceLine({ label, ok, detail }: { label: string; ok: boolean; detail?
 }
 
 function LiveFooter() {
-  const { live } = useLeash()
+  const { live } = useParole()
   const payer = live.snapshot?.payer
   return (
     <>
@@ -145,13 +145,13 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">
       <img
-        src="/leash-logo-512.png"
+        src="/parole-logo.svg"
         alt=""
         className="h-6.5 w-6.5 shrink-0 rounded-[7px] object-cover ring-1 ring-line"
       />
       {!compact && (
         <span className="font-display text-[15px] font-semibold tracking-[-0.02em] text-ink">
-          Leash
+          Parole
         </span>
       )}
     </span>

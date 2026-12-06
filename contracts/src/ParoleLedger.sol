@@ -2,21 +2,21 @@ pragma solidity ^0.8.20;
 
 import "./EnsText.sol";
 
-interface ILeashRegistry {
+interface IParoleRegistry {
     function getSubregistry(string calldata label) external view returns (address);
     function getResolver(string calldata label) external view returns (address);
     function getExpiry(uint256 anyId) external view returns (uint64);
 }
 
-interface ILeashResolver {
+interface IParoleResolver {
     function text(bytes32 node, string calldata key) external view returns (string memory);
 }
 
-contract LeashLedger {
+contract ParoleLedger {
     string public constant SERVICE = "swap";
 
     address public owner;
-    ILeashRegistry public immutable TOP_REGISTRY;
+    IParoleRegistry public immutable TOP_REGISTRY;
     address public immutable BUDGET_ASSET;
 
     mapping(address => string[]) private _labelsOf;
@@ -49,7 +49,7 @@ contract LeashLedger {
         _;
     }
 
-    constructor(ILeashRegistry topRegistry, address budgetAsset) {
+    constructor(IParoleRegistry topRegistry, address budgetAsset) {
         TOP_REGISTRY = topRegistry;
         BUDGET_ASSET = budgetAsset;
         owner = msg.sender;
@@ -109,7 +109,7 @@ contract LeashLedger {
     }
 
     struct Level {
-        ILeashRegistry registry;
+        IParoleRegistry registry;
         bytes32 node;
     }
 
@@ -144,7 +144,7 @@ contract LeashLedger {
             if (r != Reason.Ok) return (r, _nameAt(labels, i), detail, nodes);
 
             if (i + 1 < labels.length) {
-                lv.registry = ILeashRegistry(lv.registry.getSubregistry(label));
+                lv.registry = IParoleRegistry(lv.registry.getSubregistry(label));
             }
         }
         return (Reason.Ok, "", "", nodes);

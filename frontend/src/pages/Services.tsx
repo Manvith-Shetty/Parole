@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { useUI } from '../app/ui'
 import type { Service } from '../lib/types'
 import { cx, money, startOfDay, timeAgo } from '../lib/utils'
@@ -12,7 +12,7 @@ import { useToast } from '../app/toast'
 import { RunningResources } from '../components/services/RunningResources'
 
 export function Services() {
-  const { services, live } = useLeash()
+  const { services, live } = useParole()
 
   if (!live.active) return <DemoServices />
 
@@ -69,7 +69,7 @@ function rank(category: string): number {
 }
 
 function ServiceCard({ service }: { service: Service }) {
-  const { events } = useLeash()
+  const { events } = useParole()
   const ui = useUI()
   const listing = service.listing!
   const monthStart = startOfDay(new Date()) - 29 * 86_400_000
@@ -157,7 +157,7 @@ function ServiceCard({ service }: { service: Service }) {
           </ul>
         ) : (
           <p className="mt-1.5 text-[12.5px] text-muted">
-            No agent's policy allows {listing.kind}. Leash refuses every attempt before payment.
+            No agent's policy allows {listing.kind}. Parole refuses every attempt before payment.
           </p>
         )}
       </div>
@@ -196,7 +196,7 @@ function ServiceCard({ service }: { service: Service }) {
 }
 
 function DemoServices() {
-  const { services, events } = useLeash()
+  const { services, events } = useParole()
   const { push } = useToast()
   const monthStart = startOfDay(new Date()) - 29 * 86_400_000
   return (

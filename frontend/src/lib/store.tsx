@@ -28,7 +28,7 @@ import type {
 } from './types'
 import { makeId, makeTxId, money, RESOURCES } from './utils'
 
-interface LeashState {
+interface ParoleState {
   agents: Agent[]
   events: ActivityEvent[]
   policies: Policy[]
@@ -44,7 +44,7 @@ export interface CreateResult {
   agent?: Agent
 }
 
-interface LeashActions {
+interface ParoleActions {
   createAgent: (draft: AgentDraft) => CreateResult
   revokeAgent: (id: string) => void
   requestPayment: (input: { agentId: string; amount: number; service: string }) => PaymentDecision
@@ -72,16 +72,16 @@ export interface LiveContext {
   create: (spec: wallet.ChildSpec, onStep: (step: wallet.CreateStep) => void) => Promise<string[]>
 }
 
-type LeashContextValue = LeashState & LeashActions & {
+type ParoleContextValue = ParoleState & ParoleActions & {
   index: Record<string, Agent>
   agentById: (id: string) => Agent | undefined
   policyFor: (agent?: Agent) => Policy | undefined
   live: LiveContext
 }
 
-const LeashContext = createContext<LeashContextValue | null>(null)
+const ParoleContext = createContext<ParoleContextValue | null>(null)
 
-function initialState(): LeashState {
+function initialState(): ParoleState {
   const seed = buildInitialState()
   return {
     agents: seed.agents,
@@ -111,11 +111,11 @@ function resourceForService(name: string): ResourceKind {
   return 'compute'
 }
 
-export function LeashProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<LeashState>(initialState)
+export function ParoleProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<ParoleState>(initialState)
 
   const ref = useRef(state)
-  const commit = useCallback((update: (prev: LeashState) => LeashState) => {
+  const commit = useCallback((update: (prev: ParoleState) => ParoleState) => {
     setState((prev) => {
       const next = update(prev)
       ref.current = next
@@ -481,7 +481,7 @@ export function LeashProvider({ children }: { children: ReactNode }) {
     setState(fresh)
   }, [])
 
-  const value = useMemo<LeashContextValue>(
+  const value = useMemo<ParoleContextValue>(
     () => ({
       ...view,
       live,
@@ -511,11 +511,11 @@ export function LeashProvider({ children }: { children: ReactNode }) {
     ],
   )
 
-  return <LeashContext.Provider value={value}>{children}</LeashContext.Provider>
+  return <ParoleContext.Provider value={value}>{children}</ParoleContext.Provider>
 }
 
-export function useLeash(): LeashContextValue {
-  const value = useContext(LeashContext)
-  if (!value) throw new Error('useLeash must be used inside <LeashProvider>')
+export function useParole(): ParoleContextValue {
+  const value = useContext(ParoleContext)
+  if (!value) throw new Error('useParole must be used inside <ParoleProvider>')
   return value
 }

@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useToast } from '../app/toast'
 import { explain } from '../lib/live/wallet'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import type { Agent } from '../lib/types'
 import { config } from '../lib/config'
 
 export function useRestore() {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { push } = useToast()
   const [pending, setPending] = useState<string | null>(null)
 

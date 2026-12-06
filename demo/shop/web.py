@@ -8,9 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API = os.environ.get("API_URL", "http://api:8000")
 
-PAGE = """<!doctype html><meta charset=utf-8><title>Leash Shop</title>
+PAGE = """<!doctype html><meta charset=utf-8><title>Parole Shop</title>
 <body style="font:16px system-ui;margin:3rem;max-width:36rem">
-<h1>Leash Shop</h1><p id=v>Loading…</p>
+<h1>Parole Shop</h1><p id=v>Loading…</p>
 <script>
 async function tick(){try{const r=await fetch('/api/visits');const d=await r.json();
 document.getElementById('v').textContent=r.ok?`Visits: ${d.visits}`:`Down: ${d.error}`}

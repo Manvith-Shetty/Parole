@@ -2,7 +2,7 @@
 name = "common"
 version = "0.1.0"
 edition = "2024"
-description = "Common functions and utilities for the Leash project."
+description = "Common functions and utilities for the Parole project."
 
 [dependencies]
 anyhow = { workspace = true }

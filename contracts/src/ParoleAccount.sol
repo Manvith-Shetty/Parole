@@ -1,6 +1,6 @@
 pragma solidity ^0.8.20;
 
-import "./LeashLedger.sol";
+import "./ParoleLedger.sol";
 
 interface IERC20Min {
     function balanceOf(address) external view returns (uint256);
@@ -21,7 +21,7 @@ interface IPriceFeed {
         returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound);
 }
 
-contract LeashAccount {
+contract ParoleAccount {
     enum Approval {
         None,
         Permit2,
@@ -37,7 +37,7 @@ contract LeashAccount {
     address public owner;
     address public agent;
 
-    LeashLedger public immutable LEDGER;
+    ParoleLedger public immutable LEDGER;
     IPermit2Min public immutable PERMIT2;
     address public immutable BUDGET_ASSET;
     uint8 public immutable BUDGET_DECIMALS;
@@ -98,7 +98,7 @@ contract LeashAccount {
         _locked = false;
     }
 
-    constructor(address owner_, address agent_, LeashLedger ledger, IPermit2Min permit2) {
+    constructor(address owner_, address agent_, ParoleLedger ledger, IPermit2Min permit2) {
         owner = owner_;
         agent = agent_;
         LEDGER = ledger;

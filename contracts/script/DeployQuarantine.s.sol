@@ -1,6 +1,6 @@
 pragma solidity ^0.8.20;
 
-import "./LeashTree.sol";
+import "./ParoleTree.sol";
 
 interface DeployVm {
     function envOr(string calldata, address) external view returns (address);
@@ -9,7 +9,7 @@ interface DeployVm {
     function stopBroadcast() external;
 }
 
-contract DeployQuarantine is LeashTree {
+contract DeployQuarantine is ParoleTree {
     DeployVm internal constant vm = DeployVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     address internal constant CONSOLE = 0x000000000000000000636F6e736F6c652e6c6f67;
@@ -30,7 +30,7 @@ contract DeployQuarantine is LeashTree {
             agentSigner: vm.envOr("AGENT_SIGNER", address(0)),
             subSigner: vm.envOr("SUB_SIGNER", address(0))
         });
-        bytes32 version = keccak256(bytes(vm.envOr("TREE_VERSION", string("leash-v2"))));
+        bytes32 version = keccak256(bytes(vm.envOr("TREE_VERSION", string("parole-v2"))));
         Net memory n = _net();
         Policy memory p = _policy(n.mainnet);
 
@@ -48,8 +48,8 @@ contract DeployQuarantine is LeashTree {
         _show("Resolver agent.root", address(t.rAgent));
         _show("Resolver sub.agent.root", address(t.rSub));
         _show("MandateRegistrar", address(t.registrar));
-        _show("LeashLedger", address(t.ledger));
-        _show("LeashAccount sub.agent.root (trader)", address(t.traderAccount));
-        _show("LeashAccount agent.root (fixer)", address(t.fixAccount));
+        _show("ParoleLedger", address(t.ledger));
+        _show("ParoleAccount sub.agent.root (trader)", address(t.traderAccount));
+        _show("ParoleAccount agent.root (fixer)", address(t.fixAccount));
     }
 }

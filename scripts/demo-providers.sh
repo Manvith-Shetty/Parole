@@ -28,14 +28,14 @@ start() {
 }
 
 if [ "${1:-}" = "stop" ]; then
-  for p in leash-provider-b leash-provider-c leash-provider-d leash-compute leash-ops; do stop $p; done
+  for p in parole-provider-b parole-provider-c parole-provider-d parole-compute parole-ops; do stop $p; done
   exit 0
 fi
 
 [ -x "$bin" ] || cargo build -p gateway
 
-start leash-provider-b 4022 inference echo-mini 600 2500 100 google/gemma-3-27b-it,meta-llama/Llama-3.1-8B-Instruct,auto
-start leash-provider-c 4023 inference echo-pro 2000 8000 100 Qwen/Qwen3-235B-A22B-Instruct-2507,google/gemma-3-27b-it,auto
-stop leash-provider-d
-start leash-compute 4024 compute docker 0 0 0 stub
-start leash-ops 4025 ops compose 0 0 0 stub
+start parole-provider-b 4022 inference echo-mini 600 2500 100 google/gemma-3-27b-it,meta-llama/Llama-3.1-8B-Instruct,auto
+start parole-provider-c 4023 inference echo-pro 2000 8000 100 Qwen/Qwen3-235B-A22B-Instruct-2507,google/gemma-3-27b-it,auto
+stop parole-provider-d
+start parole-compute 4024 compute docker 0 0 0 stub
+start parole-ops 4025 ops compose 0 0 0 stub

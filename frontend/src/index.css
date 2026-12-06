@@ -152,32 +152,32 @@ select:focus-visible {
   letter-spacing: -0.01em;
 }
 
-@keyframes leash-pulse {
+@keyframes parole-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.82); }
 }
-@keyframes leash-ring {
+@keyframes parole-ring {
   0% { opacity: 0.5; transform: scale(1); }
   100% { opacity: 0; transform: scale(2.6); }
 }
-@keyframes leash-in {
+@keyframes parole-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes leash-slide-in {
+@keyframes parole-slide-in {
   from { transform: translateX(14px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
-@keyframes leash-toast-in {
+@keyframes parole-toast-in {
   from { transform: translateY(10px) scale(0.98); opacity: 0; }
   to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
-.animate-pulse-dot { animation: leash-pulse 2.4s ease-in-out infinite; }
-.animate-ring { animation: leash-ring 2.4s ease-out infinite; }
-.animate-enter { animation: leash-in 320ms var(--ease-spring) both; }
-.animate-slide-in { animation: leash-slide-in 300ms var(--ease-spring) both; }
-.animate-toast-in { animation: leash-toast-in 340ms var(--ease-spring) both; }
+.animate-pulse-dot { animation: parole-pulse 2.4s ease-in-out infinite; }
+.animate-ring { animation: parole-ring 2.4s ease-out infinite; }
+.animate-enter { animation: parole-in 320ms var(--ease-spring) both; }
+.animate-slide-in { animation: parole-slide-in 300ms var(--ease-spring) both; }
+.animate-toast-in { animation: parole-toast-in 340ms var(--ease-spring) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

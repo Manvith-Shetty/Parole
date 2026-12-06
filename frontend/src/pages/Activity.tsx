@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { useUI } from '../app/ui'
 import type { ActivityKind } from '../lib/types'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -24,7 +24,7 @@ const WINDOWS = [
 ]
 
 export function Activity() {
-  const { agents, events, index } = useLeash()
+  const { agents, events, index } = useParole()
   const ui = useUI()
   const { push } = useToast()
   const [params, setParams] = useSearchParams()
@@ -85,7 +85,7 @@ export function Activity() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `leash-activity-${new Date().toISOString().slice(0, 10)}.csv`
+    link.download = `parole-activity-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
     push({ tone: 'info', title: 'Activity exported', body: `${filtered.length} events written to CSV.` })

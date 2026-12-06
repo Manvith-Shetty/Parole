@@ -1,6 +1,6 @@
 pragma solidity ^0.8.20;
 
-import "../script/LeashTree.sol";
+import "../script/ParoleTree.sol";
 
 interface TreeVm {
     struct Log {
@@ -33,7 +33,7 @@ interface ResolveT {
     function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
 }
 
-contract LeashTreeForkTest is LeashTree {
+contract ParoleTreeForkTest is ParoleTree {
     TreeVm internal constant vm = TreeVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     address internal constant TRADER = address(0xA9E47);
@@ -145,10 +145,10 @@ contract LeashTreeForkTest is LeashTree {
 
     function testDryRunReadsTheLiveTree() public view {
         if (!live) return;
-        (LeashLedger.Reason reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
-        require(reason == LeashLedger.Reason.Ok, "dry run ok");
+        (ParoleLedger.Reason reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
+        require(reason == ParoleLedger.Reason.Ok, "dry run ok");
         (reason,,) = t.ledger.check(address(t.traderAccount), 1_000_000_000_000, n.usdc, n.weth);
-        require(reason == LeashLedger.Reason.OverMaxPerCall, "over max");
+        require(reason == ParoleLedger.Reason.OverMaxPerCall, "over max");
     }
 
     function testRealBuyThroughTheApiProxy() public {
@@ -171,12 +171,12 @@ contract LeashTreeForkTest is LeashTree {
         if (!live) return;
         vm.prank(WATCHER);
         t.rSub.setText(EnsText.encode("sub.agent.root"), "quarantined", "news:pump");
-        (LeashLedger.Reason reason, string memory blocker,) =
+        (ParoleLedger.Reason reason, string memory blocker,) =
             t.ledger.check(address(t.traderAccount), _parse(p.quarantineSwapMax) + 1, n.usdc, n.weth);
-        require(reason == LeashLedger.Reason.Quarantined, "big trade quarantined");
+        require(reason == ParoleLedger.Reason.Quarantined, "big trade quarantined");
         require(keccak256(bytes(blocker)) == keccak256("sub.agent.root"), "blocker");
         (reason,,) = t.ledger.check(address(t.traderAccount), _parse(p.quarantineSwapMax), n.usdc, n.weth);
-        require(reason == LeashLedger.Reason.Ok, "small trade still allowed");
+        require(reason == ParoleLedger.Reason.Ok, "small trade still allowed");
     }
 
     function _sellCall(uint256 amountIn) internal view returns (bytes memory) {
@@ -201,17 +201,17 @@ contract LeashTreeForkTest is LeashTree {
 
         vm.prank(TRADER);
         (bool ok, bytes memory ret) = address(t.traderAccount).call(
-            abi.encodeCall(LeashAccount.swap, (n.apiProxy, n.weth, n.usdc, 0.005 ether, 1, _sellCall(0.005 ether)))
+            abi.encodeCall(ParoleAccount.swap, (n.apiProxy, n.weth, n.usdc, 0.005 ether, 1, _sellCall(0.005 ether)))
         );
         require(!ok, "an oversized sell went through");
-        require(bytes4(ret) == LeashLedger.Refused.selector, "refused by the mandate");
+        require(bytes4(ret) == ParoleLedger.Refused.selector, "refused by the mandate");
     }
 
     function testRevokingRootStopsTrading() public {
         if (!live) return;
         t.top.unregister(uint256(keccak256("root")));
-        (LeashLedger.Reason reason, string memory blocker,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
-        require(reason == LeashLedger.Reason.Expired, "revoked");
+        (ParoleLedger.Reason reason, string memory blocker,) = t.ledger.check(address(t.traderAccount), 1_000_000, n.usdc, n.weth);
+        require(reason == ParoleLedger.Reason.Expired, "revoked");
         require(keccak256(bytes(blocker)) == keccak256("root"), "root blocks");
     }
 }

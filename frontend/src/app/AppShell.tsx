@@ -13,14 +13,14 @@ import { DemoControls } from '../components/demo/DemoControls'
 import { AdminTokenPrompt } from '../components/layout/AdminTokenPrompt'
 import { config } from '../lib/config'
 import { explain } from '../lib/live/wallet'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { Button } from '../components/common/Button'
 import { useToast } from './toast'
 import { useUI } from './ui'
 
 export function AppShell() {
   const ui = useUI()
-  const { revokeAgent, index, live, demoMode, setDemoMode } = useLeash()
+  const { revokeAgent, index, live, demoMode, setDemoMode } = useParole()
   const { push } = useToast()
   const [navOpen, setNavOpen] = useState(false)
   const [revoking, setRevoking] = useState(false)

@@ -238,11 +238,11 @@ mod tests {
         let picker = ModelPicker::new(
             "https://router.huggingface.co/v1",
             Some(token),
-            "leash-tests/no-such-model,google/gemma-3-27b-it,meta-llama/Llama-3.1-8B-Instruct",
+            "parole-tests/no-such-model,google/gemma-3-27b-it,meta-llama/Llama-3.1-8B-Instruct",
         );
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let picked = runtime.block_on(picker.resolve(&[])).expect("a model answers");
-        assert_ne!(picked, "leash-tests/no-such-model");
+        assert_ne!(picked, "parole-tests/no-such-model");
         assert_eq!(picker.current(), picked);
         let next = runtime.block_on(picker.resolve(std::slice::from_ref(&picked))).expect("another answers");
         assert_ne!(next, picked);

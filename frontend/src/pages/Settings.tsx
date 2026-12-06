@@ -1,4 +1,4 @@
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import type { Network, NotificationSettings } from '../lib/types'
 import { PageHeader } from '../components/layout/PageHeader'
 import { AiProviders } from '../components/settings/AiProviders'
@@ -26,7 +26,7 @@ const NETWORKS: [Network, string][] = [
 ]
 
 export function Settings() {
-  const { network, setNetwork, notifications, setNotification, live } = useLeash()
+  const { network, setNetwork, notifications, setNotification, live } = useParole()
   const { push } = useToast()
 
   if (live.active) return <LiveSettings />
@@ -110,7 +110,7 @@ function Fact({ label, value, href }: { label: string; value: string; href?: str
 }
 
 function LiveSettings() {
-  const { live, notifications, setNotification } = useLeash()
+  const { live, notifications, setNotification } = useParole()
   const { push } = useToast()
   const [connecting, setConnecting] = useState(false)
   const payer = live.snapshot?.payer

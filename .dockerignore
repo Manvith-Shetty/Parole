@@ -7,4 +7,5 @@ frontend/temporary screenshots
 **/.env
 **/*.env
 **/__pycache__
+**/.parole
 **/.leash

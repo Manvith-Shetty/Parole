@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useToast } from '../../app/toast'
 import { config, etherscanUrl, NETWORK_LABEL, profile, switchNetwork } from '../../lib/config'
 import { explain } from '../../lib/live/wallet'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { cx } from '../../lib/utils'
 import { Wordmark } from './Sidebar'
 import { IconSearch } from './icons'
@@ -17,7 +17,7 @@ export function Topbar({
   onOpenCommand: () => void
   onOpenNav: () => void
 }) {
-  const { network, setNetwork, demoMode, setDemoMode, live } = useLeash()
+  const { network, setNetwork, demoMode, setDemoMode, live } = useParole()
   const testnet = network === 'hedera-testnet'
 
   return (
@@ -145,7 +145,7 @@ export function Topbar({
 }
 
 function WalletButton() {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { push } = useToast()
   const [busy, setBusy] = useState(false)
 

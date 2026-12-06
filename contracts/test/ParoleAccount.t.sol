@@ -1,9 +1,9 @@
 pragma solidity ^0.8.20;
 
-import "../src/LeashLedger.sol";
-import "../src/LeashAccount.sol";
+import "../src/ParoleLedger.sol";
+import "../src/ParoleAccount.sol";
 
-interface LeashVm {
+interface ParoleVm {
     function warp(uint256) external;
     function prank(address) external;
 }
@@ -161,8 +161,8 @@ contract TestFeed {
     }
 }
 
-contract LeashAccountTest {
-    LeashVm internal constant vm = LeashVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+contract ParoleAccountTest {
+    ParoleVm internal constant vm = ParoleVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     TreeRegistry internal l1;
     TreeRegistry internal l2;
@@ -176,9 +176,9 @@ contract LeashAccountTest {
     TestToken internal junk;
     TestPermit2 internal permit2;
     TestRouter internal router;
-    LeashLedger internal ledger;
-    LeashAccount internal account;
-    LeashAccount internal sibling;
+    ParoleLedger internal ledger;
+    ParoleAccount internal account;
+    ParoleAccount internal sibling;
 
     address internal constant AGENT = address(0xA11CE);
     address internal constant SIB_AGENT = address(0xB0B0);
@@ -221,15 +221,15 @@ contract LeashAccountTest {
         permit2 = new TestPermit2();
         router = new TestRouter(permit2);
 
-        ledger = new LeashLedger(ILeashRegistry(address(l1)), address(usdc));
+        ledger = new ParoleLedger(IParoleRegistry(address(l1)), address(usdc));
         ledger.setSymbol(address(usdc), "USDC");
         ledger.setSymbol(address(weth), "WETH");
         ledger.setSymbol(address(junk), "JUNK");
 
-        account = new LeashAccount(address(this), AGENT, ledger, IPermit2Min(address(permit2)));
-        sibling = new LeashAccount(address(this), SIB_AGENT, ledger, IPermit2Min(address(permit2)));
-        account.setTarget(address(router), LeashAccount.Approval.Permit2);
-        sibling.setTarget(address(router), LeashAccount.Approval.Permit2);
+        account = new ParoleAccount(address(this), AGENT, ledger, IPermit2Min(address(permit2)));
+        sibling = new ParoleAccount(address(this), SIB_AGENT, ledger, IPermit2Min(address(permit2)));
+        account.setTarget(address(router), ParoleAccount.Approval.Permit2);
+        sibling.setTarget(address(router), ParoleAccount.Approval.Permit2);
         account.setAsset(address(weth), true, IPriceFeed(address(0)));
         account.setAsset(address(junk), true, IPriceFeed(address(0)));
         sibling.setAsset(address(weth), true, IPriceFeed(address(0)));
@@ -256,8 +256,8 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 1 ether, 1, call_),
-            abi.encodeWithSelector(LeashAccount.NoPriceFeed.selector, address(weth))
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(weth), address(usdc), 1 ether, 1, call_),
+            abi.encodeWithSelector(ParoleAccount.NoPriceFeed.selector, address(weth))
         );
     }
 
@@ -275,8 +275,8 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
-            abi.encodeWithSelector(LeashAccount.LossTooHigh.selector, 30_000_000, 20_000_000)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
+            abi.encodeWithSelector(ParoleAccount.LossTooHigh.selector, 30_000_000, 20_000_000)
         );
     }
 
@@ -288,8 +288,8 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
-            abi.encodeWithSelector(LeashAccount.StalePrice.selector, address(weth))
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(weth), address(usdc), 0.01 ether, 1, call_),
+            abi.encodeWithSelector(ParoleAccount.StalePrice.selector, address(weth))
         );
     }
 
@@ -298,8 +298,8 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 0, call_),
-            abi.encodeWithSelector(LeashAccount.MinOutRequired.selector)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 0, call_),
+            abi.encodeWithSelector(ParoleAccount.MinOutRequired.selector)
         );
     }
 
@@ -309,30 +309,30 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(other), 10_000_000, 1, call_),
-            abi.encodeWithSelector(LeashAccount.AssetNotHeld.selector, address(other))
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(other), 10_000_000, 1, call_),
+            abi.encodeWithSelector(ParoleAccount.AssetNotHeld.selector, address(other))
         );
     }
 
     function testOnlyOwnerSetsAssetsAndRisk() public {
         vm.prank(AGENT);
-        (bool ok,) = address(account).call(abi.encodeCall(LeashAccount.setAsset, (address(junk), true, IPriceFeed(address(0)))));
+        (bool ok,) = address(account).call(abi.encodeCall(ParoleAccount.setAsset, (address(junk), true, IPriceFeed(address(0)))));
         require(!ok, "agent set an asset");
         vm.prank(AGENT);
-        (ok,) = address(account).call(abi.encodeCall(LeashAccount.setRisk, (10_000, 1)));
+        (ok,) = address(account).call(abi.encodeCall(ParoleAccount.setRisk, (10_000, 1)));
         require(!ok, "agent set risk");
     }
 
     function testDryRunMatchesCharge() public view {
-        (LeashLedger.Reason reason,,) = ledger.check(address(account), 40_000_000, address(usdc), address(weth));
-        require(reason == LeashLedger.Reason.Ok, "dry run ok");
+        (ParoleLedger.Reason reason,,) = ledger.check(address(account), 40_000_000, address(usdc), address(weth));
+        require(reason == ParoleLedger.Reason.Ok, "dry run ok");
         (reason,,) = ledger.check(address(account), 60_000_000, address(usdc), address(weth));
-        require(reason == LeashLedger.Reason.OverMaxPerCall, "dry run over max");
+        require(reason == ParoleLedger.Reason.OverMaxPerCall, "dry run over max");
     }
 
     function testQuarantinedLeafCannotTrade() public {
         r3.setText(subNode, "quarantined", "read untrusted post 0xabc");
-        _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "read untrusted post 0xabc");
+        _expectRefused(account, AGENT, 10_000_000, ParoleLedger.Reason.Quarantined, "sub.agent.root", "read untrusted post 0xabc");
     }
 
     function testQuarantineShrinksInsteadOfFreezing() public {
@@ -340,14 +340,14 @@ contract LeashAccountTest {
         r3.setText(subNode, "quarantineAllows", "swap");
         r3.setText(subNode, "quarantineSwapMaxPerCall", "5000000");
         _buyWeth(account, AGENT, 5_000_000);
-        _expectRefused(account, AGENT, 25_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "news:0x5f3e");
+        _expectRefused(account, AGENT, 25_000_000, ParoleLedger.Reason.Quarantined, "sub.agent.root", "news:0x5f3e");
     }
 
     function testQuarantineWithoutSwapAllowedFreezes() public {
         r3.setText(subNode, "quarantined", "logs:api");
         r3.setText(subNode, "quarantineAllows", "inference");
         r3.setText(subNode, "quarantineSwapMaxPerCall", "5000000");
-        _expectRefused(account, AGENT, 1_000_000, LeashLedger.Reason.Quarantined, "sub.agent.root", "logs:api");
+        _expectRefused(account, AGENT, 1_000_000, ParoleLedger.Reason.Quarantined, "sub.agent.root", "logs:api");
     }
 
     function testQuarantineWithSpacesAroundZeroIsClear() public {
@@ -362,31 +362,31 @@ contract LeashAccountTest {
 
     function testQuarantinedRootFreezesWholeTree() public {
         r1.setText(rootNode, "quarantined", "owner freeze");
-        _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.Quarantined, "root", "owner freeze");
-        _expectRefused(sibling, SIB_AGENT, 10_000_000, LeashLedger.Reason.Quarantined, "root", "owner freeze");
+        _expectRefused(account, AGENT, 10_000_000, ParoleLedger.Reason.Quarantined, "root", "owner freeze");
+        _expectRefused(sibling, SIB_AGENT, 10_000_000, ParoleLedger.Reason.Quarantined, "root", "owner freeze");
     }
 
     function testExpiredParentBlocksChild() public {
         l2.setExpiry("agent", uint64(block.timestamp));
-        _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.Expired, "agent.root", "expired or revoked");
+        _expectRefused(account, AGENT, 10_000_000, ParoleLedger.Reason.Expired, "agent.root", "expired or revoked");
     }
 
     function testOverMaxPerCall() public {
-        _expectRefused(account, AGENT, 60_000_000, LeashLedger.Reason.OverMaxPerCall, "sub.agent.root", "swapMaxPerCall");
+        _expectRefused(account, AGENT, 60_000_000, ParoleLedger.Reason.OverMaxPerCall, "sub.agent.root", "swapMaxPerCall");
     }
 
     function testSiblingsShareParentBudget() public {
         _buyWeth(account, AGENT, 50_000_000);
         _buyWeth(account, AGENT, 50_000_000);
         _buyWeth(sibling, SIB_AGENT, 50_000_000);
-        _expectRefused(sibling, SIB_AGENT, 10_000_000, LeashLedger.Reason.OverBudget, "agent.root", "swapBudget");
+        _expectRefused(sibling, SIB_AGENT, 10_000_000, ParoleLedger.Reason.OverBudget, "agent.root", "swapBudget");
         require(ledger.spent(agentNode) == 150_000_000, "agent total");
     }
 
     function testLeafBudgetRunsOut() public {
         _buyWeth(account, AGENT, 50_000_000);
         _buyWeth(account, AGENT, 50_000_000);
-        _expectRefused(account, AGENT, 30_000_000, LeashLedger.Reason.OverBudget, "sub.agent.root", "swapBudget");
+        _expectRefused(account, AGENT, 30_000_000, ParoleLedger.Reason.OverBudget, "sub.agent.root", "swapBudget");
     }
 
     function testAssetNotOnAllowList() public {
@@ -394,28 +394,28 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(junk), 1_000_000, 1, call_),
-            abi.encodeWithSelector(LeashLedger.Refused.selector, LeashLedger.Reason.AssetNotAllowed, "root", "JUNK")
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(junk), 1_000_000, 1, call_),
+            abi.encodeWithSelector(ParoleLedger.Refused.selector, ParoleLedger.Reason.AssetNotAllowed, "root", "JUNK")
         );
     }
 
     function testServiceNotAllowed() public {
         r2.setText(agentNode, "allowedServices", "inference,ops");
-        _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.ServiceNotAllowed, "agent.root", "swap not in allowedServices");
+        _expectRefused(account, AGENT, 10_000_000, ParoleLedger.Reason.ServiceNotAllowed, "agent.root", "swap not in allowedServices");
     }
 
     function testMissingBudgetRecordFailsClosed() public {
         r3.setText(subNode, "swapBudget", "");
-        _expectRefused(account, AGENT, 10_000_000, LeashLedger.Reason.BadRecord, "sub.agent.root", "swapBudget");
+        _expectRefused(account, AGENT, 10_000_000, ParoleLedger.Reason.BadRecord, "sub.agent.root", "swapBudget");
     }
 
     function testOnlyAgentCanTrade() public {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 1_000_000, 1, address(account)));
         (bool ok, bytes memory ret) = address(account).call(
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, call_)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, call_)
         );
         require(!ok, "stranger traded");
-        require(keccak256(ret) == keccak256(abi.encodeWithSelector(LeashAccount.NotAgent.selector)), "wrong error");
+        require(keccak256(ret) == keccak256(abi.encodeWithSelector(ParoleAccount.NotAgent.selector)), "wrong error");
     }
 
     function testOutputSentElsewhereReverts() public {
@@ -423,8 +423,8 @@ contract LeashAccountTest {
         _expectRevertData(
             account,
             AGENT,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_),
-            abi.encodeWithSelector(LeashAccount.ReceivedTooLittle.selector, 0, 1)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_),
+            abi.encodeWithSelector(ParoleAccount.ReceivedTooLittle.selector, 0, 1)
         );
     }
 
@@ -432,7 +432,7 @@ contract LeashAccountTest {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), 20_000_000, 0.01 ether, address(account)));
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(weth), 10_000_000, 1, call_)
         );
         require(!ok, "over-pull went through");
         require(usdc.balanceOf(address(account)) == 1_000_000_000, "funds moved");
@@ -442,7 +442,7 @@ contract LeashAccountTest {
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
             abi.encodeWithSelector(
-                LeashAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, abi.encodeCall(TestRouter.fail, ())
+                ParoleAccount.swap.selector, address(router), address(usdc), address(weth), 1_000_000, 1, abi.encodeCall(TestRouter.fail, ())
             )
         );
         require(!ok, "should fail");
@@ -450,7 +450,7 @@ contract LeashAccountTest {
 
     function testProxyTargetGetsAnExactApprovalResetAfter() public {
         TestProxy proxy = new TestProxy();
-        account.setTarget(address(proxy), LeashAccount.Approval.Direct);
+        account.setTarget(address(proxy), ParoleAccount.Approval.Direct);
         bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 10_000_000, 0.01 ether, address(account)));
         vm.prank(AGENT);
         account.swap(address(proxy), address(usdc), address(weth), 10_000_000, 0.01 ether, call_);
@@ -460,11 +460,11 @@ contract LeashAccountTest {
 
     function testProxyCannotTakeMoreThanDeclared() public {
         TestProxy proxy = new TestProxy();
-        account.setTarget(address(proxy), LeashAccount.Approval.Direct);
+        account.setTarget(address(proxy), ParoleAccount.Approval.Direct);
         bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 20_000_000, 0.01 ether, address(account)));
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
-            abi.encodeCall(LeashAccount.swap, (address(proxy), address(usdc), address(weth), 10_000_000, 1, call_))
+            abi.encodeCall(ParoleAccount.swap, (address(proxy), address(usdc), address(weth), 10_000_000, 1, call_))
         );
         require(!ok, "proxy took more than declared");
         require(usdc.balanceOf(address(account)) == 1_000_000_000, "funds moved");
@@ -475,11 +475,11 @@ contract LeashAccountTest {
         bytes memory call_ = abi.encodeCall(TestProxy.execute, (address(usdc), address(weth), 1_000_000, 1, address(account)));
         vm.prank(AGENT);
         (bool ok, bytes memory ret) = address(account).call(
-            abi.encodeCall(LeashAccount.swap, (address(stranger), address(usdc), address(weth), 1_000_000, 1, call_))
+            abi.encodeCall(ParoleAccount.swap, (address(stranger), address(usdc), address(weth), 1_000_000, 1, call_))
         );
         require(!ok, "unknown target allowed");
         require(
-            keccak256(ret) == keccak256(abi.encodeWithSelector(LeashAccount.TargetNotAllowed.selector, address(stranger))),
+            keccak256(ret) == keccak256(abi.encodeWithSelector(ParoleAccount.TargetNotAllowed.selector, address(stranger))),
             "wrong error"
         );
     }
@@ -487,7 +487,7 @@ contract LeashAccountTest {
     function testOnlyOwnerSetsTargets() public {
         vm.prank(AGENT);
         (bool ok,) = address(account).call(
-            abi.encodeCall(LeashAccount.setTarget, (address(0xBAD), LeashAccount.Approval.Direct))
+            abi.encodeCall(ParoleAccount.setTarget, (address(0xBAD), ParoleAccount.Approval.Direct))
         );
         require(!ok, "agent added a target");
     }
@@ -496,7 +496,7 @@ contract LeashAccountTest {
         account.withdraw(address(usdc), address(this), 1_000_000);
         require(usdc.balanceOf(address(this)) == 1_000_000, "withdraw");
         vm.prank(AGENT);
-        (bool ok,) = address(account).call(abi.encodeCall(LeashAccount.withdraw, (address(usdc), AGENT, 1)));
+        (bool ok,) = address(account).call(abi.encodeCall(ParoleAccount.withdraw, (address(usdc), AGENT, 1)));
         require(!ok, "agent withdrew");
     }
 
@@ -514,17 +514,17 @@ contract LeashAccountTest {
         l[2] = leaf;
     }
 
-    function _buyWeth(LeashAccount acct, address agent, uint256 usdcIn) internal returns (uint256 out) {
+    function _buyWeth(ParoleAccount acct, address agent, uint256 usdcIn) internal returns (uint256 out) {
         bytes memory call_ = abi.encodeCall(TestRouter.swap, (address(usdc), address(weth), uint160(usdcIn), 0.01 ether, address(acct)));
         vm.prank(agent);
         out = acct.swap(address(router), address(usdc), address(weth), usdcIn, 0.01 ether, call_);
     }
 
     function _expectRefused(
-        LeashAccount acct,
+        ParoleAccount acct,
         address agent,
         uint256 usdcIn,
-        LeashLedger.Reason reason,
+        ParoleLedger.Reason reason,
         string memory blocker,
         string memory detail
     ) internal {
@@ -532,12 +532,12 @@ contract LeashAccountTest {
         _expectRevertData(
             acct,
             agent,
-            abi.encodeWithSelector(LeashAccount.swap.selector, address(router), address(usdc), address(weth), usdcIn, 1, call_),
-            abi.encodeWithSelector(LeashLedger.Refused.selector, reason, blocker, detail)
+            abi.encodeWithSelector(ParoleAccount.swap.selector, address(router), address(usdc), address(weth), usdcIn, 1, call_),
+            abi.encodeWithSelector(ParoleLedger.Refused.selector, reason, blocker, detail)
         );
     }
 
-    function _expectRevertData(LeashAccount acct, address agent, bytes memory data, bytes memory expected) internal {
+    function _expectRevertData(ParoleAccount acct, address agent, bytes memory data, bytes memory expected) internal {
         uint256 before = usdc.balanceOf(address(acct));
         vm.prank(agent);
         (bool ok, bytes memory ret) = address(acct).call(data);

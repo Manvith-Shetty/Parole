@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { useUI } from '../app/ui'
 import { dailySpend, portfolioTotals, rootAgents, spendByAgent } from '../lib/selectors'
 import type { ActivityEvent } from '../lib/types'
@@ -20,7 +20,7 @@ import { LiveNotice } from '../components/layout/LiveNotice'
 import { useBootDelay } from '../hooks/useBootDelay'
 
 export function Overview() {
-  const { agents, events, live } = useLeash()
+  const { agents, events, live } = useParole()
   const ui = useUI()
   const booted = useBootDelay()
   const ready = booted && (!live.active || live.ready)
@@ -40,7 +40,7 @@ export function Overview() {
     <>
       <PageHeader
         title="Overview"
-        subtitle="How much authority you've delegated, what your agents are buying, and what Leash stopped."
+        subtitle="How much authority you've delegated, what your agents are buying, and what Parole stopped."
         action={
           <div className="flex flex-wrap gap-2">
             {live.active && config.runnerEnabled && (

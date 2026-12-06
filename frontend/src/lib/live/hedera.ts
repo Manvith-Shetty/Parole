@@ -46,17 +46,17 @@ export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEnt
       }
       if (!body || typeof body !== 'object') continue
       const raw = (body as { kind?: unknown }).kind
-      const kind = typeof raw === 'string' ? raw : ''
+      const kind = typeof raw === 'string' ? raw.replace(/^leash\./, 'parole.') : ''
       const base = { sequence: m.sequence_number, consensusAt: consensusToIso(m.consensus_timestamp) }
       if (kind.startsWith('x402.') && kind.includes('settlement')) {
         out.push({ ...base, kind: 'receipt', body: body as Receipt })
-      } else if (kind.startsWith('leash.mandate.refusal')) {
+      } else if (kind.startsWith('parole.mandate.refusal')) {
         out.push({ ...base, kind: 'refusal', body: body as Refusal })
-      } else if (kind.startsWith('leash.service.announce')) {
+      } else if (kind.startsWith('parole.service.announce')) {
         out.push({ ...base, kind: 'announce', body: body as ServiceAnnouncement })
-      } else if (kind.startsWith('leash.compute.teardown')) {
+      } else if (kind.startsWith('parole.compute.teardown')) {
         out.push({ ...base, kind: 'teardown', body: body as ComputeEvent })
-      } else if (kind.startsWith('leash.quarantine') && typeof (body as QuarantineMessage).agent === 'string') {
+      } else if (kind.startsWith('parole.quarantine') && typeof (body as QuarantineMessage).agent === 'string') {
         out.push({ ...base, kind: 'quarantine', body: body as QuarantineMessage })
       }
     }

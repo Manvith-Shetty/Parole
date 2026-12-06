@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { statsFor } from '../../lib/selectors'
 import type { AgentDraft, ResourceKind } from '../../lib/types'
 import { cx, money, RESOURCES, ratio, resourceLabel } from '../../lib/utils'
@@ -42,7 +42,7 @@ export function CreateAgentModal({
   onClose: () => void
   parentId?: string
 }) {
-  const { agents, index, createAgent, policies } = useLeash()
+  const { agents, index, createAgent, policies } = useParole()
   const { push } = useToast()
   const navigate = useNavigate()
 

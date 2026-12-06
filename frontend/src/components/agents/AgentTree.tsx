@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { deriveStatus, statsFor, type AgentIndex } from '../../lib/selectors'
 import { edgePath, layoutTree, NODE_H, NODE_W, type LaidOutNode } from '../../lib/treeLayout'
 import type { Agent } from '../../lib/types'
@@ -18,7 +18,7 @@ export function AgentTree({
   selectedId?: string
   onSelect: (agent: Agent) => void
 }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   const [hovered, setHovered] = useState<string | null>(null)
   const frame = useRef<HTMLDivElement>(null)
   const [frameW, setFrameW] = useState(0)

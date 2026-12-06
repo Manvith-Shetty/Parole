@@ -1,4 +1,4 @@
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import type { ActivityEvent } from '../../lib/types'
 import { cx, shortHash, timeAgo, formatTime } from '../../lib/utils'
 import { describe, eventAmount, KIND_LABEL, KIND_TONE } from './eventMeta'
@@ -13,7 +13,7 @@ export function ActivityFeed({
   onSelect: (event: ActivityEvent) => void
   emptyBody?: string
 }) {
-  const { index } = useLeash()
+  const { index } = useParole()
 
   if (events.length === 0) {
     return <EmptyState title="No activity yet" body={emptyBody} />

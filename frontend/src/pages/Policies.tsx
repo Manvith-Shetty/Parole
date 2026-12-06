@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import type { Policy } from '../lib/types'
 import { money, resourceLabel } from '../lib/utils'
 import { PageHeader } from '../components/layout/PageHeader'
@@ -12,7 +12,7 @@ import { config, etherscanUrl } from '../lib/config'
 import { PolicySimulator } from '../components/policy/PolicySimulator'
 
 export function Policies() {
-  const { policies, agents, live } = useLeash()
+  const { policies, agents, live } = useParole()
   const { push } = useToast()
 
   if (live.active) {
@@ -20,7 +20,7 @@ export function Policies() {
       <>
         <PageHeader
           title="Policies"
-          subtitle={`Each agent's rules live in its ENS text records, read live from ${config.ensNetworkLabel}. Leash's policy engine checks every one, up the whole chain, before any payment.`}
+          subtitle={`Each agent's rules live in its ENS text records, read live from ${config.ensNetworkLabel}. Parole's policy engine checks every one, up the whole chain, before any payment.`}
         />
         {config.gatewayEnabled && <PolicySimulator />}
         <h2 className={`${config.gatewayEnabled ? 'mt-8' : ''} mb-3 text-[15px] font-semibold text-ink`}>Agent policies</h2>
@@ -122,7 +122,7 @@ export function Policies() {
 
 function LivePolicyCard({ policy }: { policy: Policy }) {
   const records = policy.live!
-  const agent = useLeash().index[policy.name]
+  const agent = useParole().index[policy.name]
   return (
     <Card className="flex flex-col">
       <div className="flex items-start justify-between gap-3">

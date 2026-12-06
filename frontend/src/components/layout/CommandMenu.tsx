@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { amountIn, cx, money, shortHash, timeAgo } from '../../lib/utils'
 import { KIND_LABEL } from '../activity/eventMeta'
 import { IconSearch } from './icons'
@@ -25,7 +25,7 @@ export function CommandMenu({
   onRunAgent?: () => void
 }) {
   const navigate = useNavigate()
-  const { agents, events, policies } = useLeash()
+  const { agents, events, policies } = useParole()
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)

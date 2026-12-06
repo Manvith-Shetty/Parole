@@ -1,8 +1,8 @@
 # Uniswap developer feedback
 
-From building Leash's trading agent at ETHGlobal Agentic Markets (Dec 2026). The agent trades from
-`LeashAccount`, a smart-contract account that enforces the agent's spending mandate on every swap
-(`contracts/src/LeashAccount.sol`). It gets its calldata from the Uniswap Trading API
+From building Parole's trading agent at ETHGlobal Agentic Markets (Dec 2026). The agent trades from
+`ParoleAccount`, a smart-contract account that enforces the agent's spending mandate on every swap
+(`contracts/src/ParoleAccount.sol`). It gets its calldata from the Uniswap Trading API
 (`crates/agent/src/uniswap.rs`) and executes on Sepolia, with the same code ready for Ethereum mainnet
 (fork-tested there against the live proxy and Universal Router 2.1.2).
 
@@ -27,7 +27,7 @@ docs and the OpenAPI spec, before we had an API key.
    revert.** Encoding `(recipient, amountIn, amountOutMin, path, payerIsUser)` as we would for the
    older router (`0x3A9D…F98b` on Sepolia) makes 2.1.2 (`0x7E4f…043f3`) revert with
    `SliceOutOfBounds()`. It works once an extra trailing `uint256[]` is appended. We found this by
-   trial on a fork (now covered by `contracts/test/LeashTreeFork.t.sol`, `testRealBuyThroughTheApiProxy`). A
+   trial on a fork (now covered by `contracts/test/ParoleTreeFork.t.sol`, `testRealBuyThroughTheApiProxy`). A
    line in the supported-chains or Universal Router docs ("2.1.x adds a field to V2/V3 swap inputs")
    would have saved an hour. A decoded error name in the API's simulation errors would also help.
 2. **The approval proxy's `execute` arguments aren't documented.** We read the selector from bytecode
@@ -39,8 +39,8 @@ docs and the OpenAPI spec, before we had an API key.
 3. **The no-Permit2 flow defaults to a standing unlimited approval.** The docs say so honestly
    ("Traditional ERC-20 approvals … grant persistent unlimited token allowances"). For agents this
    is the risky part: an agent's key or code going wrong shouldn't leave an unlimited allowance behind.
-   `LeashAccount` approves exactly the trade's amount, makes the one call, and sets the approval back
-   to 0 in the same transaction (`LeashAccount.sol`; fork test
+   `ParoleAccount` approves exactly the trade's amount, makes the one call, and sets the approval back
+   to 0 in the same transaction (`ParoleAccount.sol`; fork test
    `testRealBuyThroughTheApiProxy` checks the allowance is 0 after, on both Sepolia and mainnet forks). It would help if the API could
    say this pattern is supported, or return the exact amount the proxy will pull next to the calldata.
 4. **Two documentation URLs didn't work for us:** `https://api-docs.uniswap.org/` failed DNS
@@ -54,7 +54,7 @@ docs and the OpenAPI spec, before we had an API key.
 
 6. **Sells need a price the API doesn't give the contract.** A contract account that limits
    spending in dollars has to value the token it sells. The quote has the price, but the contract
-   can't trust calldata from an off-chain service, so `LeashAccount` reads a Chainlink feed and
+   can't trust calldata from an off-chain service, so `ParoleAccount` reads a Chainlink feed and
    refuses sells with no feed. On Sepolia this breaks down: Chainlink's ETH/USD feed is live there,
    but the Sepolia USDC/WETH 0.05% pool the API routes through trades about 97% away from it (on a
    fork, 1 USDC bought WETH worth about $0.027 at the oracle price), so every swap fails a 3% loss

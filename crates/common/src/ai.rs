@@ -14,7 +14,7 @@ pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 pub const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 pub const OPENAI_URL: &str = "https://api.openai.com/v1";
 pub const HF_ROUTER: &str = "https://router.huggingface.co/v1";
-pub const DEFAULT_AI_FILE: &str = ".leash/ai.json";
+pub const DEFAULT_AI_FILE: &str = ".parole/ai.json";
 
 const HEADROOM: u64 = 1024;
 
@@ -546,10 +546,10 @@ impl std::fmt::Debug for AiStore {
 impl AiStore {
     #[must_use]
     pub fn default_path() -> PathBuf {
-        if let Some(path) = clean(std::env::var("LEASH_AI_FILE").ok()) {
+        if let Some(path) = clean(std::env::var("PAROLE_AI_FILE").ok()) {
             return PathBuf::from(path);
         }
-        clean(std::env::var("LEASH_KEY_FILE").ok())
+        clean(std::env::var("PAROLE_KEY_FILE").ok())
             .map_or_else(|| PathBuf::from(DEFAULT_AI_FILE), |keys| Path::new(&keys).with_file_name("ai.json"))
     }
 
@@ -560,7 +560,7 @@ impl AiStore {
     pub fn open(path: PathBuf, fallback: Option<(Provider, Credentials)>) -> Result<Arc<Self>> {
         let stored = if path.exists() {
             let raw = std::fs::read_to_string(&path)?;
-            serde_json::from_str(&raw).map_err(|e| anyhow::anyhow!("{} is not a Leash AI settings file: {e}", path.display()))?
+            serde_json::from_str(&raw).map_err(|e| anyhow::anyhow!("{} is not a Parole AI settings file: {e}", path.display()))?
         } else {
             Stored { version: 1, ..Stored::default() }
         };
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn the_settings_file_round_trips_and_env_is_the_fallback() {
-        let dir = std::env::temp_dir().join(format!("leash-ai-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("parole-ai-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("ai.json");
         let env = (Provider::Huggingface, Credentials::new(Some("hf_envtoken".into()), None, None));

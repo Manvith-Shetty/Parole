@@ -3,7 +3,7 @@ import { useToast } from '../../app/toast'
 import { useRestore } from '../../hooks/useRestore'
 import { config } from '../../lib/config'
 import { explain } from '../../lib/live/wallet'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import type { Agent, AgentStatus } from '../../lib/types'
 import { Button } from '../common/Button'
 
@@ -18,7 +18,7 @@ export function RevokeOrRestore({
   onRevoke: (agent: Agent) => void
   className?: string
 }) {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { restore, pending } = useRestore()
 
   if (live.active && (status === 'revoked' || status === 'expired')) {
@@ -47,7 +47,7 @@ export function RevokeOrRestore({
 }
 
 export function QuarantineToggle({ agent, status }: { agent: Agent; status: AgentStatus }) {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { push } = useToast()
   const [busy, setBusy] = useState(false)
   const mandate = agent.mandate

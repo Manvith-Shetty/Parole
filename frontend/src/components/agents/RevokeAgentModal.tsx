@@ -1,4 +1,4 @@
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { descendants, statsFor } from '../../lib/selectors'
 import type { Agent } from '../../lib/types'
 import { money } from '../../lib/utils'
@@ -17,7 +17,7 @@ export function RevokeAgentModal({
   onConfirm: (agent: Agent) => void
   busy?: boolean
 }) {
-  const { index, live } = useLeash()
+  const { index, live } = useParole()
   if (!agent) return null
 
   const stats = statsFor(index, agent.id)

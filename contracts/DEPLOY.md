@@ -1,8 +1,8 @@
-# Deploying the Leash contracts
+# Deploying the Parole contracts
 
 One script, `script/DeployQuarantine.s.sol`, deploys the whole thing on
 Sepolia (chain 11155111) or Ethereum mainnet (chain 1). It picks addresses and
-limits from the chain id (`script/LeashTree.sol`, `_net` and `_policy`).
+limits from the chain id (`script/ParoleTree.sol`, `_net` and `_policy`).
 
 What one broadcast creates, on the production ENSv2 contracts:
 
@@ -11,8 +11,8 @@ What one broadcast creates, on the production ENSv2 contracts:
 - `MandateRegistrar`, which mints `agent.root` and `sub.agent.root` and refuses
   any child that would hold more than its parent
 - a watcher grant on each resolver for the `quarantined` key only
-- `LeashLedger`, which walks the tree on chain and charges every ancestor
-- two `LeashAccount`s (trader on `sub.agent.root`, fixer on `agent.root`) with
+- `ParoleLedger`, which walks the tree on chain and charges every ancestor
+- two `ParoleAccount`s (trader on `sub.agent.root`, fixer on `agent.root`) with
   the Uniswap Trading API proxy, Universal Router 2.1.2 and Permit2 allowlisted,
   WETH allowlisted, and on mainnet the Chainlink ETH/USD feed for sells
 
@@ -22,8 +22,8 @@ What one broadcast creates, on the production ENSv2 contracts:
 cd contracts
 forge build
 forge test
-forge test --match-contract LeashTreeFork --fork-url https://ethereum-sepolia-rpc.publicnode.com
-forge test --match-contract LeashTreeFork --fork-url https://ethereum-rpc.publicnode.com
+forge test --match-contract ParoleTreeFork --fork-url https://ethereum-sepolia-rpc.publicnode.com
+forge test --match-contract ParoleTreeFork --fork-url https://ethereum-rpc.publicnode.com
 ```
 
 The fork suite builds a full tree on the live ENSv2 deployment and makes a real
@@ -33,7 +33,7 @@ swap through the Uniswap API proxy on each network.
 
 ```sh
 cast wallet import root --interactive
-export TREE_VERSION=leash-v2
+export TREE_VERSION=parole-v2
 
 forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --account root
 forge script script/DeployQuarantine.s.sol --rpc-url "$ETH_RPC_URL" --account root --broadcast --slow
@@ -49,9 +49,9 @@ nothing.
 
 The watcher, trader and fixer default to the deploying account and the
 `signer` records start empty. After the runner starts, the dashboard's Wallets
-page swaps them for the wallets Leash generated in its key file, in one
+page swaps them for the wallets Parole generated in its key file, in one
 "Authorize": the `signer` record on each name, the watcher role on each
-resolver (older watchers are revoked), and the trader on the `LeashAccount`.
+resolver (older watchers are revoked), and the trader on the `ParoleAccount`.
 `WATCHER_ADDRESS`, `TRADER_ADDRESS`, `FIXER_ADDRESS`, `ROOT_SIGNER`,
 `AGENT_SIGNER` and `SUB_SIGNER` still override them at deploy time. Change
 `TREE_VERSION` to deploy a second tree from the same account.
@@ -62,8 +62,8 @@ The script prints:
 Deployed from block                   -> VITE_ENS_FROM_BLOCK
 TopRegistry (holds root)              -> MANDATE_REGISTRY_ADDRESS, VITE_ENS_TOP_REGISTRY
 MandateRegistrar                      -> VITE_ENS_REGISTRAR
-LeashLedger                           -> LEASH_LEDGER
-LeashAccount sub.agent.root (trader)  -> LEASH_ACCOUNT
+ParoleLedger                           -> PAROLE_LEDGER
+ParoleAccount sub.agent.root (trader)  -> PAROLE_ACCOUNT
 ```
 
 and the registries, resolvers and fixer account. If a broadcast stops partway,
@@ -80,11 +80,11 @@ cast call $LEDGER 'check(address,uint256,address,address)(uint8,string,string)' 
 A `0` first value means the trade would pass the mandate.
 
 ```sh
-LEASH_RPC_URL=$ETH_RPC_URL LEASH_TOP_REGISTRY=$TOP LEASH_LEAF=sub.agent.root \
+PAROLE_RPC_URL=$ETH_RPC_URL PAROLE_TOP_REGISTRY=$TOP PAROLE_LEAF=sub.agent.root \
   cargo test -p mandate --test live_sepolia -- --ignored --nocapture --test-threads=1
 ```
 
-Add `LEASH_KEY_FILE` (the runner's key file) to also check the `signer` records
+Add `PAROLE_KEY_FILE` (the runner's key file) to also check the `signer` records
 against it and to quarantine and clear the leaf for real with the generated
 watcher (two transactions). Run with `--test-threads=1` so the two tests don't
 race on the leaf.

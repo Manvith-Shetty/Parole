@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { useUI } from '../app/ui'
 import { deriveStatus } from '../lib/selectors'
 import type { AgentStatus } from '../lib/types'
@@ -15,7 +15,7 @@ import { IconPlus } from '../components/layout/icons'
 const STATUSES: AgentStatus[] = ['active', 'warning', 'expired', 'suspended', 'revoked']
 
 export function Agents() {
-  const { agents, index } = useLeash()
+  const { agents, index } = useParole()
   const ui = useUI()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<'all' | AgentStatus>('all')

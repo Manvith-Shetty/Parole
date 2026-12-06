@@ -2,7 +2,7 @@ const env: Record<string, unknown> = import.meta.env ?? {}
 
 export type NetworkProfile = 'testnet' | 'mainnet'
 
-const PROFILE_KEY = 'leash.network'
+const PROFILE_KEY = 'parole.network'
 
 const NETWORK_KEYS = new Set([
   'VITE_ENS_CHAIN_ID',

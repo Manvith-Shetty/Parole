@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { LeashProvider } from './lib/store'
+import { ParoleProvider } from './lib/store'
 import { ToastProvider } from './app/toast'
 import { UIProvider } from './app/ui'
 import { AppShell } from './app/AppShell'
@@ -17,7 +17,7 @@ import { Wallets } from './pages/Wallets'
 export default function App() {
   return (
     <BrowserRouter>
-      <LeashProvider>
+      <ParoleProvider>
         <ToastProvider>
           <UIProvider>
             <Routes>
@@ -38,7 +38,7 @@ export default function App() {
             </Routes>
           </UIProvider>
         </ToastProvider>
-      </LeashProvider>
+      </ParoleProvider>
     </BrowserRouter>
   )
 }

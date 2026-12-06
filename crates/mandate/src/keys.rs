@@ -8,7 +8,7 @@ use crate::signing::AgentKey;
 
 pub type Seed = B256;
 
-pub const DEFAULT_KEY_FILE: &str = ".leash/keys.json";
+pub const DEFAULT_KEY_FILE: &str = ".parole/keys.json";
 
 pub const WATCHER: &str = "watcher";
 pub const TRADER: &str = "trader";
@@ -34,7 +34,7 @@ impl std::fmt::Debug for KeyFile {
 
 impl KeyFile {
     pub fn from_env() -> anyhow::Result<Self> {
-        let path = std::env::var("LEASH_KEY_FILE")
+        let path = std::env::var("PAROLE_KEY_FILE")
             .ok()
             .filter(|p| !p.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_KEY_FILE.to_owned());
@@ -45,7 +45,7 @@ impl KeyFile {
         if path.exists() {
             let raw = std::fs::read_to_string(path)?;
             let stored: Stored = serde_json::from_str(&raw)
-                .map_err(|e| anyhow::anyhow!("{} is not a Leash key file: {e}", path.display()))?;
+                .map_err(|e| anyhow::anyhow!("{} is not a Parole key file: {e}", path.display()))?;
             anyhow::ensure!(stored.version == 1, "{} has unknown version {}", path.display(), stored.version);
             let seed: B256 = stored.seed.trim().parse()?;
             anyhow::ensure!(seed != B256::ZERO, "{} holds an empty seed", path.display());
@@ -118,7 +118,19 @@ pub const RAW_KEY_VARS: &[&str] = &[
     "DEPLOYER_KEY",
 ];
 
+pub fn refuse_old_names() -> anyhow::Result<()> {
+    let old: Vec<String> = std::env::vars().map(|(k, _)| k).filter(|k| k.starts_with("LEASH_")).collect();
+    anyhow::ensure!(
+        old.is_empty(),
+        "the project is now called Parole; rename {} to {}",
+        old.join(", "),
+        old.iter().map(|k| k.replacen("LEASH_", "PAROLE_", 1)).collect::<Vec<_>>().join(", ")
+    );
+    Ok(())
+}
+
 pub fn refuse_raw_keys() -> anyhow::Result<()> {
+    refuse_old_names()?;
     let found: Vec<&str> = RAW_KEY_VARS
         .iter()
         .copied()
@@ -126,7 +138,7 @@ pub fn refuse_raw_keys() -> anyhow::Result<()> {
         .collect();
     anyhow::ensure!(
         found.is_empty(),
-        "private keys don't belong in the environment ({}); Leash creates its own wallets in LEASH_KEY_FILE, remove these",
+        "private keys don't belong in the environment ({}); Parole creates its own wallets in PAROLE_KEY_FILE, remove these",
         found.join(", ")
     );
     Ok(())
@@ -164,7 +176,7 @@ mod tests {
 
     #[test]
     fn the_file_is_created_once_and_read_back() {
-        let dir = std::env::temp_dir().join(format!("leash-keys-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("parole-keys-{}", std::process::id()));
         let path = dir.join("keys.json");
         let _ = std::fs::remove_dir_all(&dir);
         let first = KeyFile::load_or_create(&path).unwrap();

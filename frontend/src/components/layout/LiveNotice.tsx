@@ -1,4 +1,4 @@
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { config } from '../../lib/config'
 
 const SOURCE_LABEL = {
@@ -9,7 +9,7 @@ const SOURCE_LABEL = {
 } as const
 
 export function LiveNotice() {
-  const { live } = useLeash()
+  const { live } = useParole()
   if (!live.active || !live.ready) return null
 
   const errors = Object.entries(live.errors).filter(

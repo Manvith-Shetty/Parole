@@ -60,7 +60,7 @@ impl Ops {
             .with_context(|| format!("OPS_COMPOSE_FILE {file} not found"))?
             .to_string_lossy()
             .into_owned();
-        let project: String = get_from_env_unsafe("OPS_PROJECT").unwrap_or_else(|_| "leash-shop".into());
+        let project: String = get_from_env_unsafe("OPS_PROJECT").unwrap_or_else(|_| "parole-shop".into());
         let mut ops = Self {
             file,
             project: project.clone(),

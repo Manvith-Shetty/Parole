@@ -25,7 +25,7 @@ import {
 } from '../lib/live/agentWallets'
 import type { EnsNode } from '../lib/live/ens'
 import { connect, currentAccount, explain, hasInjectedWallet } from '../lib/live/wallet'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { shortHash } from '../lib/utils'
 
 const GAS_WATCHER = parseEther('0.005')
@@ -40,7 +40,7 @@ interface Status {
 }
 
 export function Wallets() {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { push } = useToast()
   const [account, setAccount] = useState<Address | undefined>()
   const [runner, setRunner] = useState<RunnerWallets | null>(null)
@@ -96,7 +96,7 @@ export function Wallets() {
         <Card>
           <EmptyState
             title={live.active ? 'The agent runner is off' : 'Wallets only show live'}
-            body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : 'Turn Demo Mode off in the topbar to see the wallets Leash created.'}
+            body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : 'Turn Demo Mode off in the topbar to see the wallets Parole created.'}
           />
         </Card>
       </>
@@ -159,7 +159,7 @@ export function Wallets() {
     <>
       <PageHeader
         title="Wallets"
-        subtitle="You are root: your browser wallet owns the tree and approves everything. Leash created every other wallet itself and keeps their keys in a file on its own server, never in env and never in this page."
+        subtitle="You are root: your browser wallet owns the tree and approves everything. Parole created every other wallet itself and keeps their keys in a file on its own server, never in env and never in this page."
       />
 
       <div className="space-y-6">
@@ -188,7 +188,7 @@ export function Wallets() {
         {runner && (
           <Card>
             <CardHead
-              title={`Ethereum wallets Leash created (${config.ensNetworkLabel})`}
+              title={`Ethereum wallets Parole created (${config.ensNetworkLabel})`}
               hint={`Key file on the runner: ${runner.key_file}`}
               action={
                 <Button variant="primary" disabled={busy !== null || todo === 0} onClick={() => void authorizeAll()}>
@@ -221,7 +221,7 @@ export function Wallets() {
                         { label: `account ${shortHash(runner.trader_account, 6, 4)}`, ok: status.traderAgent ? same(status.traderAgent, runner.trader) : undefined },
                         { label: gasLabel(status.traderGas), ok: status.traderGas === undefined ? undefined : status.traderGas >= LOW_GAS },
                       ]
-                    : [{ label: 'set LEASH_ACCOUNT on the runner', ok: undefined }]
+                    : [{ label: 'set PAROLE_ACCOUNT on the runner', ok: undefined }]
                 }
                 actions={
                   <Button size="sm" disabled={busy !== null} onClick={() => void act('Send gas to the trader', async () => void (await fund(runner.trader, GAS_TRADER)))}>
@@ -247,8 +247,8 @@ export function Wallets() {
 
         <Card>
           <CardHead
-            title={`Hedera wallets Leash created (${config.hederaNetwork})`}
-            hint="Fund each one from any Hedera wallet (HashPack, an exchange). Send a few HBAR to the address first; Leash activates the account and opens it to USDC by itself, then send USDC."
+            title={`Hedera wallets Parole created (${config.hederaNetwork})`}
+            hint="Fund each one from any Hedera wallet (HashPack, an exchange). Send a few HBAR to the address first; Parole activates the account and opens it to USDC by itself, then send USDC."
           />
           <div className="mt-4 divide-y divide-hairline">
             {runner && <HederaRow title="Agents' wallet (runner)" what="Pays for AI calls, servers and repairs in USDC, and records quarantines." wallet={runner.hedera} />}
@@ -264,7 +264,7 @@ export function Wallets() {
           <Card>
             <CardHead
               title="Public audit log (HCS topic)"
-              hint="Both Leash wallets can write to it; nobody else can."
+              hint="Both Parole wallets can write to it; nobody else can."
               action={
                 gateway.topic || topic ? (
                   <a href={hashscanUrl('topic', gateway.topic ?? topic ?? '')} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] underline-offset-4 hover:underline">

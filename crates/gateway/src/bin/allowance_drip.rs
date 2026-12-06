@@ -57,7 +57,7 @@ async fn run() -> Result<()> {
         let mut schedule = ScheduleCreateTransaction::new();
         schedule
             .scheduled_transaction(transfer)
-            .schedule_memo(format!("Leash allowance drip -> {agent}"));
+            .schedule_memo(format!("Parole allowance drip -> {agent}"));
 
         match schedule.execute(&client).await {
             Ok(response) => match response.get_receipt(&client).await {

@@ -75,7 +75,7 @@ impl Runner {
             "key_file": self.keys.path().display().to_string(),
             "watcher": self.keys.address(mandate::keys::WATCHER).to_string(),
             "trader": self.keys.address(mandate::keys::TRADER).to_string(),
-            "trader_account": get_from_env_unsafe::<String>("LEASH_ACCOUNT").ok().filter(|v| !v.trim().is_empty()),
+            "trader_account": get_from_env_unsafe::<String>("PAROLE_ACCOUNT").ok().filter(|v| !v.trim().is_empty()),
             "signers": signers,
             "hedera": self.hedera.describe(),
             "quarantine": self.watcher.mode(),
@@ -402,7 +402,7 @@ async fn discover(runner: &Runner) -> Vec<Discovered> {
         match topic_messages(runner, &topic, 100).await {
             Ok(messages) => {
                 for (_, value) in messages {
-                    if value.get("kind").and_then(Value::as_str) != Some("leash.service.announce.v1") {
+                    if value.get("kind").and_then(Value::as_str) != Some("parole.service.announce.v1") {
                         continue;
                     }
                     let Some(base) = value.get("base_url").and_then(Value::as_str) else {

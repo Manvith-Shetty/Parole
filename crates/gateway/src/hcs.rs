@@ -25,7 +25,7 @@ pub async fn create_topic(wallet: &GeneratedWallet, also: &[PublicKey]) -> Resul
     }
     submit.threshold = Some(1);
     let receipt = TopicCreateTransaction::new()
-        .topic_memo("Leash audit trail: payments, refusals, quarantines")
+        .topic_memo("Parole audit trail: payments, refusals, quarantines")
         .submit_key(submit)
         .execute(&client)
         .await
@@ -167,7 +167,7 @@ pub fn spawn_publisher(
 pub fn announcement(cfg: &Config, per_minute: Option<u64>) -> ServiceAnnouncement {
     ServiceAnnouncement {
         per_minute,
-        kind: "leash.service.announce.v1".into(),
+        kind: "parole.service.announce.v1".into(),
         provider: cfg.provider.clone(),
         category: cfg.category.clone(),
         model: cfg.model.clone(),

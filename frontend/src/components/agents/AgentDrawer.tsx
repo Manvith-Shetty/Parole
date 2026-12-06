@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { blockingAncestor, deriveStatus, statsFor } from '../../lib/selectors'
 import type { Agent } from '../../lib/types'
 import { formatDate, money } from '../../lib/utils'
@@ -18,7 +18,7 @@ export function AgentDrawer({
   onClose: () => void
   onRevoke: (agent: Agent) => void
 }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   if (!agent) return null
 
   const live = index[agent.id] ?? agent

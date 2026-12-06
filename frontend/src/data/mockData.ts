@@ -105,7 +105,7 @@ export const SERVICES: Service[] = [
   { id: 'svc_gcp', name: 'Google Cloud', category: 'Compute', connected: true, resource: 'compute', endpoint: 'us-central1' },
   { id: 'svc_hedera', name: 'Hedera', category: 'Settlement', connected: true, resource: 'networking', endpoint: 'testnet' },
   { id: 'svc_openai', name: 'OpenAI API', category: 'Inference', connected: true, resource: 'inference', endpoint: 'api.openai.com' },
-  { id: 'svc_storage', name: 'Storage', category: 'Storage', connected: true, resource: 'storage', endpoint: 's3://leash-prod' },
+  { id: 'svc_storage', name: 'Storage', category: 'Storage', connected: true, resource: 'storage', endpoint: 's3://parole-prod' },
 ]
 
 const AGENT_SERVICES: Record<string, string[]> = {

@@ -1,6 +1,6 @@
 import type { PolicyCheck, PolicyDecision, Violation } from '../../lib/gateway/types'
 import { config } from '../../lib/config'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { cx, money } from '../../lib/utils'
 
 const VIOLATION_CHECK: Partial<Record<Violation, PolicyCheck['id']>> = {
@@ -21,7 +21,7 @@ function usd(atomic: number | bigint | undefined): string {
 }
 
 export function PolicyChecklist({ decision, className }: { decision: PolicyDecision; className?: string }) {
-  const { live } = useLeash()
+  const { live } = useParole()
   const nodes = live.nodes
 
   const detail = (check: PolicyCheck): string | undefined => {

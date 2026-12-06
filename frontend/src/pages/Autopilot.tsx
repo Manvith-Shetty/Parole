@@ -23,7 +23,7 @@ import {
 } from '../lib/live/autopilot'
 import type { TopicEntry } from '../lib/live/hedera'
 import { fromAtomic, type AssetInfo } from '../lib/live/runner'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { cx, money, timeAgo } from '../lib/utils'
 
 const POLL_MS = config.autopilotPollMs
@@ -35,7 +35,7 @@ type LaneState = 'waiting' | 'working' | 'done' | 'blocked' | 'failed' | 'skippe
 
 export function Autopilot() {
   const { push } = useToast()
-  const { live } = useLeash()
+  const { live } = useParole()
   const isLive = live.active
   const [state, setState] = useState<AutopilotState | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -466,7 +466,7 @@ function usePermissions(state: AutopilotState, refreshKey: string): Grant | null
 }
 
 function Permissions({ state, incident }: { state: AutopilotState; incident: Incident | null }) {
-  const { nodes } = useLeash().live
+  const { nodes } = useParole().live
   const grant = usePermissions(state, `${incident?.id}:${incident?.status}`)
   const serviceDenied = grant?.fixOps?.checks.some((c) => c.id === 'service' && c.status === 'fail') ?? false
 

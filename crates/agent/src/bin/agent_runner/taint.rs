@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Runner, discover};
 
-pub(crate) const QUARANTINE_KIND: &str = "leash.quarantine.v1";
+pub(crate) const QUARANTINE_KIND: &str = "parole.quarantine.v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Taint {

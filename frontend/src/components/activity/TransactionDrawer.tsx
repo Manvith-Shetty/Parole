@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { statsFor } from '../../lib/selectors'
 import type { ActivityEvent } from '../../lib/types'
 import { hashscanUrl, NETWORK_LABEL } from '../../lib/config'
@@ -16,7 +16,7 @@ export function TransactionDrawer({
   event: ActivityEvent | null
   onClose: () => void
 }) {
-  const { index, policies, network, live } = useLeash()
+  const { index, policies, network, live } = useParole()
   if (!event) return null
 
   const agent = index[event.agentId]
@@ -97,7 +97,7 @@ export function TransactionDrawer({
           <Stage
             ok={event.kind === 'payment.approved'}
             label="Policy"
-            value={event.kind === 'payment.approved' ? 'Approved by Leash' : 'Denied by Leash'}
+            value={event.kind === 'payment.approved' ? 'Approved by Parole' : 'Denied by Parole'}
           />
           <Stage
             ok={event.kind === 'payment.approved' ? true : null}

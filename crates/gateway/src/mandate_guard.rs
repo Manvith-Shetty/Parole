@@ -83,7 +83,7 @@ pub async fn gate(
 }
 
 fn signer_required(state: &AppState) -> bool {
-    std::env::var("LEASH_REQUIRE_SIGNER").is_ok_and(|v| v == "1" || v == "true")
+    std::env::var("PAROLE_REQUIRE_SIGNER").is_ok_and(|v| v == "1" || v == "true")
         || state.config.network.contains("mainnet")
 }
 
@@ -154,7 +154,7 @@ fn record_refusal(
     let (kind, limit) = (violation.reason.kind(), violation.reason.limit());
     let cfg = &state.config;
     let refusal = Refusal {
-        kind: "leash.mandate.refusal.v1".into(),
+        kind: "parole.mandate.refusal.v1".into(),
         provider: cfg.provider.clone(),
         quote_id: quote_id.to_owned(),
         agent: agent.to_owned(),
@@ -258,7 +258,7 @@ mod tests {
             ledger: Arc::new(crate::ledger::SpendLedger::new("http://localhost:0", None, "0.0.0")),
             broker: None,
             ops: None,
-            ai: common::ai::AiStore::open(std::env::temp_dir().join("leash-gateway-test-ai-none.json"), None).unwrap(),
+            ai: common::ai::AiStore::open(std::env::temp_dir().join("parole-gateway-test-ai-none.json"), None).unwrap(),
             wallet: Arc::new(
                 common::hedera_wallet::GeneratedWallet::new(&[5u8; 32], "testnet", Some("http://localhost:0".into()), None)
                     .unwrap(),

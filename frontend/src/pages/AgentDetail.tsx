@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { useUI } from '../app/ui'
 import {
   blockingAncestor,
@@ -39,7 +39,7 @@ type Tab = 'overview' | 'spending' | 'permissions' | 'children' | 'activity'
 
 export function AgentDetail() {
   const { id = '' } = useParams()
-  const { index, events, live } = useLeash()
+  const { index, events, live } = useParole()
   const ui = useUI()
   const [tab, setTab] = useState<Tab>('overview')
 
@@ -221,7 +221,7 @@ function Tile({ label, children, foot }: { label: string; children: ReactNode; f
 }
 
 function OverviewTab({ agent }: { agent: Agent }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   const stats = statsFor(index, agent.id)
   const status = deriveStatus(agent, index)
   const parent = agent.parentId ? index[agent.parentId] : undefined
@@ -262,7 +262,7 @@ function OverviewTab({ agent }: { agent: Agent }) {
 }
 
 function SpendingTab({ agentId }: { agentId: string }) {
-  const { events } = useLeash()
+  const { events } = useParole()
   const trend = useMemo(() => dailySpend(events, 14, agentId), [events, agentId])
   const today = spentToday(events, agentId)
   const week = spentSince(events, agentId, startOfDay(new Date()) - 6 * 86_400_000)
@@ -298,7 +298,7 @@ function SpendingTab({ agentId }: { agentId: string }) {
 }
 
 function PermissionsTab({ agentId }: { agentId: string }) {
-  const { index, policies } = useLeash()
+  const { index, policies } = useParole()
   const agent = index[agentId]
   const policy = policies.find((p) => p.id === agent?.policyId)
   if (!agent) return null
@@ -347,7 +347,7 @@ function PermissionsTab({ agentId }: { agentId: string }) {
 }
 
 function LivePermissions({ agent }: { agent: Agent }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   const mandate = agent.mandate!
   const { hops, limit } = effectiveCeiling(index, agent.id)
 
@@ -434,7 +434,7 @@ function LivePermissions({ agent }: { agent: Agent }) {
 }
 
 function ChildrenTab({ agentId }: { agentId: string }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   const ui = useUI()
   const agent = index[agentId]
   if (!agent) return null

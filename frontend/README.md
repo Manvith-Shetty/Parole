@@ -1,6 +1,6 @@
-# Leash dashboard
+# Parole dashboard
 
-The Leash control plane: the agent authority tree, spending, the audit log,
+The Parole control plane: the agent authority tree, spending, the audit log,
 policies, services and settings. React + Vite + Tailwind.
 
 It runs in two modes, switched by the **Demo Mode** toggle in the topbar:

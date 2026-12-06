@@ -12,7 +12,7 @@ import {
   type RunnerInfo,
   type RunStep,
 } from '../../lib/live/runner'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { cx, money } from '../../lib/utils'
 import { Button } from '../common/Button'
 import { Label, MoneyInput, Select, Textarea } from '../common/Field'
@@ -126,7 +126,7 @@ export function RunAgentModal({
   agentId?: string
   preset?: RunPreset
 }) {
-  const { agents, events, services, live } = useLeash()
+  const { agents, events, services, live } = useParole()
   const { push } = useToast()
   const ui = useUI()
 
@@ -204,7 +204,7 @@ export function RunAgentModal({
           body: `${agent} paid ${money(fromAtomic(charged, asset))} to ${provider}.`,
         })
       } else if (acc.denied || acc.refused) {
-        push({ tone: 'blocked', title: 'Payment denied', body: `Leash stopped ${agent} before any payment.` })
+        push({ tone: 'blocked', title: 'Payment denied', body: `Parole stopped ${agent} before any payment.` })
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -233,8 +233,8 @@ export function RunAgentModal({
         title={extending ? 'Add time to a container' : 'Give an agent a task'}
         hint={
           extending
-            ? 'More time is a new payment, so Leash checks the agent\'s policy again before anything is paid.'
-            : 'The agent finds a provider, gets quotes, and asks Leash whether it may pay. Only an approved payment settles over x402 on Hedera, from the shared agent wallet.'
+            ? 'More time is a new payment, so Parole checks the agent\'s policy again before anything is paid.'
+            : 'The agent finds a provider, gets quotes, and asks Parole whether it may pay. Only an approved payment settles over x402 on Hedera, from the shared agent wallet.'
         }
         onClose={running ? () => undefined : onClose}
       />
@@ -368,7 +368,7 @@ export function RunAgentModal({
                         <tr className="border-b border-hairline">
                           <th className="px-3 py-2 font-normal">Provider</th>
                           <th className="px-3 py-2 text-right font-normal">Quote</th>
-                          <th className="px-3 py-2 text-right font-normal">Leash</th>
+                          <th className="px-3 py-2 text-right font-normal">Parole</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -457,7 +457,7 @@ export function RunAgentModal({
                   ))
                 )}
                 {run.denied && (
-                  <p className="mt-2 text-[12.5px] text-muted">Leash denied it, so nothing was signed or paid.</p>
+                  <p className="mt-2 text-[12.5px] text-muted">Parole denied it, so nothing was signed or paid.</p>
                 )}
               </Stage>
 

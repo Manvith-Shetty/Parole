@@ -1,8 +1,8 @@
 pragma solidity ^0.8.20;
 
 import "../src/MandateRegistrar.sol";
-import "../src/LeashLedger.sol";
-import "../src/LeashAccount.sol";
+import "../src/ParoleLedger.sol";
+import "../src/ParoleAccount.sol";
 import "../src/EnsText.sol";
 
 struct EnsGrant {
@@ -34,7 +34,7 @@ interface IEnsPermissionedResolver {
     function grantSetterRoles(bytes calldata setterCall, address account) external;
 }
 
-abstract contract LeashTree {
+abstract contract ParoleTree {
     uint256 internal constant ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111;
     uint256 internal constant ROLE_REGISTRAR = 1 << 0;
     uint256 internal constant ROLE_RENEW = 1 << 16;
@@ -89,9 +89,9 @@ abstract contract LeashTree {
         IEnsPermissionedResolver rAgent;
         IEnsPermissionedResolver rSub;
         MandateRegistrar registrar;
-        LeashLedger ledger;
-        LeashAccount traderAccount;
-        LeashAccount fixAccount;
+        ParoleLedger ledger;
+        ParoleAccount traderAccount;
+        ParoleAccount fixAccount;
     }
 
     function _net() internal view returns (Net memory n) {
@@ -119,7 +119,7 @@ abstract contract LeashTree {
             n.routerApi = 0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3;
             n.wethFeed = address(0);
         } else {
-            revert("LeashTree: unsupported chain");
+            revert("ParoleTree: unsupported chain");
         }
     }
 
@@ -167,7 +167,7 @@ abstract contract LeashTree {
         c[9] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "quarantineMaxPerCall", "5000"));
         c[10] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "quarantineSwapMaxPerCall", quarantineSwapMax));
         c[11] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "signer", signer == address(0) ? "" : _toHex(signer)));
-        c[12] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "description", "Leash agent mandate"));
+        c[12] = abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "description", "Parole agent mandate"));
     }
 
     function _grants(address owner) internal pure returns (EnsGrant[] memory g) {
@@ -179,7 +179,7 @@ abstract contract LeashTree {
         return IEnsUserRegistry(
             IEnsFactory(n.registryFactory).deployProxy(
                 n.registryImpl,
-                uint256(keccak256(abi.encode("leash-registry", tag))),
+                uint256(keccak256(abi.encode("parole-registry", tag))),
                 abi.encodeCall(IEnsUserRegistry.initialize, (_grants(owner)))
             )
         );
@@ -192,7 +192,7 @@ abstract contract LeashTree {
         return IEnsPermissionedResolver(
             IEnsFactory(n.resolverFactory).deployProxy(
                 n.resolverImpl,
-                uint256(keccak256(abi.encode("leash-resolver", tag))),
+                uint256(keccak256(abi.encode("parole-resolver", tag))),
                 abi.encodeCall(IEnsPermissionedResolver.initialize, (_grants(owner), calls))
             )
         );
@@ -238,7 +238,7 @@ abstract contract LeashTree {
         t.rAgent.grantSetterRoles(quarantineSetter, a.watcher);
         t.rSub.grantSetterRoles(quarantineSetter, a.watcher);
 
-        t.ledger = new LeashLedger(ILeashRegistry(address(t.top)), n.usdc);
+        t.ledger = new ParoleLedger(IParoleRegistry(address(t.top)), n.usdc);
         t.ledger.setSymbol(n.usdc, "USDC");
         t.ledger.setSymbol(n.weth, "WETH");
         t.traderAccount = _account(n, t.ledger, a.owner, a.trader);
@@ -254,11 +254,11 @@ abstract contract LeashTree {
         t.ledger.bindAccount(address(t.fixAccount), agent);
     }
 
-    function _account(Net memory n, LeashLedger ledger, address owner, address agent) internal returns (LeashAccount acct) {
-        acct = new LeashAccount(owner, agent, ledger, IPermit2Min(n.permit2));
-        acct.setTarget(n.router, LeashAccount.Approval.Permit2);
-        acct.setTarget(n.routerApi, LeashAccount.Approval.Permit2);
-        acct.setTarget(n.apiProxy, LeashAccount.Approval.Direct);
+    function _account(Net memory n, ParoleLedger ledger, address owner, address agent) internal returns (ParoleAccount acct) {
+        acct = new ParoleAccount(owner, agent, ledger, IPermit2Min(n.permit2));
+        acct.setTarget(n.router, ParoleAccount.Approval.Permit2);
+        acct.setTarget(n.routerApi, ParoleAccount.Approval.Permit2);
+        acct.setTarget(n.apiProxy, ParoleAccount.Approval.Direct);
         acct.setAsset(n.weth, true, IPriceFeed(n.wethFeed));
     }
 

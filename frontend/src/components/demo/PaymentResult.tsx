@@ -1,4 +1,4 @@
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import type { PaymentDecision } from '../../lib/types'
 import { cx, money, shortHash } from '../../lib/utils'
 import { Modal, ModalFoot } from '../common/Modal'
@@ -12,7 +12,7 @@ export function PaymentResult({
   decision: PaymentDecision | null
   onClose: () => void
 }) {
-  const { index, policies } = useLeash()
+  const { index, policies } = useParole()
   if (!decision) return null
 
   const event = decision.event

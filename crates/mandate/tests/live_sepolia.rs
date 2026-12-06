@@ -8,10 +8,10 @@ fn env(name: &str) -> String {
 #[tokio::test]
 #[ignore]
 async fn guard_matches_the_live_tree_state() {
-    let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
-    let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
-    let leaf = env("LEASH_LEAF");
-    let expect_dark = std::env::var("LEASH_EXPECT_DARK").is_ok();
+    let rpc: Url = env("PAROLE_RPC_URL").parse().expect("bad PAROLE_RPC_URL");
+    let registry: mandate::Address = env("PAROLE_TOP_REGISTRY").parse().expect("bad registry");
+    let leaf = env("PAROLE_LEAF");
+    let expect_dark = std::env::var("PAROLE_EXPECT_DARK").is_ok();
 
     let resolver = http(rpc, registry);
     if !expect_dark {
@@ -56,10 +56,10 @@ async fn guard_matches_the_live_tree_state() {
 #[tokio::test]
 #[ignore]
 async fn watcher_quarantines_and_clears_the_live_leaf() {
-    let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
-    let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
-    let leaf = env("LEASH_LEAF");
-    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("LEASH_KEY_FILE"))).expect("key file");
+    let rpc: Url = env("PAROLE_RPC_URL").parse().expect("bad PAROLE_RPC_URL");
+    let registry: mandate::Address = env("PAROLE_TOP_REGISTRY").parse().expect("bad registry");
+    let leaf = env("PAROLE_LEAF");
+    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("PAROLE_KEY_FILE"))).expect("key file");
     let watcher = mandate::EnsQuarantiner::with_signer(rpc.clone(), registry, keys.signer(mandate::keys::WATCHER));
 
     watcher.set(&leaf, Some("news:live-test")).await.expect("quarantine write");
@@ -76,9 +76,9 @@ async fn watcher_quarantines_and_clears_the_live_leaf() {
 #[tokio::test]
 #[ignore]
 async fn signer_records_match_the_key_file() {
-    let rpc: Url = env("LEASH_RPC_URL").parse().expect("bad LEASH_RPC_URL");
-    let registry: mandate::Address = env("LEASH_TOP_REGISTRY").parse().expect("bad registry");
-    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("LEASH_KEY_FILE"))).expect("key file");
+    let rpc: Url = env("PAROLE_RPC_URL").parse().expect("bad PAROLE_RPC_URL");
+    let registry: mandate::Address = env("PAROLE_TOP_REGISTRY").parse().expect("bad registry");
+    let keys = mandate::KeyFile::load_or_create(std::path::Path::new(&env("PAROLE_KEY_FILE"))).expect("key file");
     for name in ["root", "agent.root", "sub.agent.root"] {
         let node = http(rpc.clone(), registry).resolve(name).await.unwrap();
         let recorded: mandate::Address = node.signer.as_deref().expect("no signer record").parse().unwrap();

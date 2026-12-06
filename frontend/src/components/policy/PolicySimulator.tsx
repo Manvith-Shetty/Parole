@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { ApiError, authorize } from '../../lib/gateway/api'
 import type { PolicyDecision } from '../../lib/gateway/types'
 import { config } from '../../lib/config'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { Button } from '../common/Button'
 import { Card, CardHead } from '../common/Card'
 import { Label, MoneyInput, Select } from '../common/Field'
@@ -11,7 +11,7 @@ import { PolicyChecklist } from './PolicyChecklist'
 const SERVICES = config.services
 
 export function PolicySimulator() {
-  const { agents } = useLeash()
+  const { agents } = useParole()
   const choices = useMemo(() => agents.filter((a) => a.parentId), [agents])
   const [picked, setPicked] = useState('')
   const agent = choices.some((a) => a.id === picked)

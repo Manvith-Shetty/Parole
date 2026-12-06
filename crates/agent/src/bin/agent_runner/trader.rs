@@ -19,7 +19,7 @@ use super::{Order, Runner, authorized, purchase, refuse};
 
 sol! {
     #[sol(rpc)]
-    interface ILeashAccount {
+    interface IParoleAccount {
         function swap(address target, address tokenIn, address tokenOut, uint256 amountIn, uint256 minOut, bytes call)
             external returns (uint256 received);
     }
@@ -30,7 +30,7 @@ sol! {
     }
 
     #[sol(rpc)]
-    interface ILeashLedger {
+    interface IParoleLedger {
         function check(address account, uint256 amount, address tokenIn, address tokenOut)
             external view returns (uint8 reason, string blocker, string detail);
         error Refused(uint8 reason, string blocker, string detail);
@@ -74,12 +74,12 @@ impl Trader {
     pub(crate) fn from_env(keys: &mandate::KeyFile) -> Option<Self> {
         let get = |k: &str| get_from_env_unsafe::<String>(k).ok().filter(|v| !v.trim().is_empty());
         let (Some(account), Some(ledger), Some(rpc), Some(uniswap)) = (
-            get("LEASH_ACCOUNT"),
-            get("LEASH_LEDGER"),
+            get("PAROLE_ACCOUNT"),
+            get("PAROLE_LEDGER"),
             get("ETH_RPC_URL").or_else(|| get("SEPOLIA_RPC_URL")),
             UniswapApi::from_env(),
         ) else {
-            tracing::info!("trading agent off: needs LEASH_ACCOUNT, LEASH_LEDGER, ETH_RPC_URL, UNISWAP_API_KEY");
+            tracing::info!("trading agent off: needs PAROLE_ACCOUNT, PAROLE_LEDGER, ETH_RPC_URL, UNISWAP_API_KEY");
             return None;
         };
         let (usdc, weth) = default_tokens(uniswap.chain_id());
@@ -345,7 +345,7 @@ async fn decide_and_trade(
 }
 
 async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Value {
-    let ledger = ILeashLedger::new(trader.ledger, trader.chain.clone());
+    let ledger = IParoleLedger::new(trader.ledger, trader.chain.clone());
     if let Ok(check) = ledger
         .check(trader.account, U256::from(amount), trader.token_in, trader.token_out)
         .call()
@@ -391,7 +391,7 @@ async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Val
     let (Ok(target), Ok(data)) = (tx.to.parse::<Address>(), tx.data.parse::<Bytes>()) else {
         return json!({ "pass": label, "traded": false, "error": "bad swap calldata" });
     };
-    let account = ILeashAccount::new(trader.account, trader.chain.clone());
+    let account = IParoleAccount::new(trader.account, trader.chain.clone());
     let call = account.swap(target, trader.token_in, trader.token_out, U256::from(quote.amount_in), U256::from(quote.min_out), data);
 
     let (refusal, gas) = match call.call().await {
@@ -402,7 +402,7 @@ async fn trade(trader: &Trader, amount: u128, steps: &Steps, label: &str) -> Val
         Err(error) => {
             let decoded = error
                 .as_revert_data()
-                .and_then(|d| ILeashLedger::Refused::abi_decode(&d).ok());
+                .and_then(|d| IParoleLedger::Refused::abi_decode(&d).ok());
             let Some(r) = decoded else {
                 step(steps, json!({ "step": "simulation_failed", "pass": label, "message": format!("{error:#}") }));
                 return json!({ "pass": label, "traded": false, "error": "the trade would fail for a reason other than the mandate" });

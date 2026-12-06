@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import type { PaymentDecision } from '../../lib/types'
 import { cx, money } from '../../lib/utils'
 import { Button } from '../common/Button'
@@ -14,7 +14,7 @@ export function DemoControls({
   onRequestCreate: (parentId: string) => void
   onRequestRevoke: (agentId: string) => void
 }) {
-  const { agents, index, demoMode, requestPayment } = useLeash()
+  const { agents, index, demoMode, requestPayment } = useParole()
   const { push } = useToast()
   const [open, setOpen] = useState(false)
   const [agentId, setAgentId] = useState('gpu')

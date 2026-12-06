@@ -2,11 +2,11 @@ use alloy::primitives::{Address, Signature};
 use alloy::signers::SignerSync;
 use alloy::signers::local::PrivateKeySigner;
 
-pub const SIGNATURE_HEADER: &str = "x-leash-agent-signature";
+pub const SIGNATURE_HEADER: &str = "x-parole-agent-signature";
 
 #[must_use]
 pub fn agent_message(quote_id: &str, agent: &str) -> String {
-    format!("leash:{quote_id}:{agent}")
+    format!("parole:{quote_id}:{agent}")
 }
 
 pub struct AgentKey {

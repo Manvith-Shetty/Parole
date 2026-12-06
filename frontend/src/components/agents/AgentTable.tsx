@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import { deriveStatus, statsFor } from '../../lib/selectors'
 import type { Agent } from '../../lib/types'
 import { cx, money, percent } from '../../lib/utils'
@@ -19,7 +19,7 @@ export function AgentTable({
   onCreateChild: (agent: Agent) => void
   emptyBody?: string
 }) {
-  const { index } = useLeash()
+  const { index } = useParole()
   const navigate = useNavigate()
 
   if (agents.length === 0) {

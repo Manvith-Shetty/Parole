@@ -7,7 +7,7 @@ import { Label, Textarea, TextInput } from '../components/common/Field'
 import { PageHeader } from '../components/layout/PageHeader'
 import { config, etherscanUrl } from '../lib/config'
 import { trade, type TradePass, type TradeResult, type TradeStep } from '../lib/live/runner'
-import { useLeash } from '../lib/store'
+import { useParole } from '../lib/store'
 import { cx, shortHash } from '../lib/utils'
 
 const LEDGER_REASON: Record<string, string> = {
@@ -36,7 +36,7 @@ function txLink(hash: string, explorer?: unknown): string {
 }
 
 export function Trading() {
-  const { live } = useLeash()
+  const { live } = useParole()
   const { push } = useToast()
   const [news, setNews] = useState('')
   const [source, setSource] = useState('')

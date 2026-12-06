@@ -1,11 +1,11 @@
-# Running Leash on mainnet
+# Running Parole on mainnet
 
-Leash spans two mainnets:
+Parole spans two mainnets:
 
 | Part | Chain | What lives there |
 | --- | --- | --- |
 | Mandate tree | Ethereum mainnet | ENSv2 registries and resolvers for `root`, `agent.root`, `sub.agent.root` |
-| Swap enforcement | Ethereum mainnet | `LeashLedger`, two `LeashAccount`s, Uniswap Trading API |
+| Swap enforcement | Ethereum mainnet | `ParoleLedger`, two `ParoleAccount`s, Uniswap Trading API |
 | Payments | Hedera mainnet | x402 in USDC `0.0.456858`, settled by Blocky402 (`https://api.blocky402.com`) |
 | Audit trail | Hedera mainnet | one HCS topic for receipts, refusals, quarantines and announcements |
 
@@ -22,22 +22,22 @@ needs your wallet and your money.
 
 No private key goes into any `.env` file. Your browser wallet (MetaMask or any
 extension) is root: it deploys the tree and approves everything from the
-dashboard. Every other wallet is created by Leash itself, from one seed in a
-key file on the server (`LEASH_KEY_FILE`, `/data/keys.json` in Docker). The
+dashboard. Every other wallet is created by Parole itself, from one seed in a
+key file on the server (`PAROLE_KEY_FILE`, `/data/keys.json` in Docker). The
 services refuse to start if `HEDERA_PRIVATE_KEY`, `HEDERA_OPERATOR_KEY`,
 `AGENT_KEY(S)`, `WATCHER_KEY`, `TRADER_KEY` or `DEPLOYER_KEY` is set.
 
 | Wallet | Who holds it | Funds |
 | --- | --- | --- |
 | root | your browser wallet | about 0.1 ETH for the deploy (about 13.6M gas) plus a few approvals |
-| watcher | Leash key file | 0.005 ETH, sent from the Wallets page. It can only write `quarantined` |
-| trader | Leash key file | 0.01 ETH, sent from the Wallets page |
-| signer per agent | Leash key file | none |
-| runner Hedera wallet | Leash key file | a few HBAR, then USDC `0.0.456858` |
-| gateway Hedera wallet | Leash key file | a few HBAR (pays about $0.0001 per HCS message) |
+| watcher | Parole key file | 0.005 ETH, sent from the Wallets page. It can only write `quarantined` |
+| trader | Parole key file | 0.01 ETH, sent from the Wallets page |
+| signer per agent | Parole key file | none |
+| runner Hedera wallet | Parole key file | a few HBAR, then USDC `0.0.456858` |
+| gateway Hedera wallet | Parole key file | a few HBAR (pays about $0.0001 per HCS message) |
 | provider `PAYMENT_ACCOUNT_ID` | you | associated with USDC `0.0.456858` |
 
-Plus some USDC sent to the trader `LeashAccount` after the deploy (5 USDC is
+Plus some USDC sent to the trader `ParoleAccount` after the deploy (5 USDC is
 plenty, since the leaf can swap at most 1 USDC per call).
 
 Other:
@@ -61,7 +61,7 @@ key never sits in a shell variable:
 cast wallet import root --interactive
 cd contracts
 export ETH_RPC_URL=https://ethereum-rpc.publicnode.com
-forge test --match-contract LeashTreeFork --fork-url $ETH_RPC_URL
+forge test --match-contract ParoleTreeFork --fork-url $ETH_RPC_URL
 forge script script/DeployQuarantine.s.sol --rpc-url $ETH_RPC_URL --account root
 forge script script/DeployQuarantine.s.sol --rpc-url $ETH_RPC_URL --account root --broadcast --slow
 ```
@@ -79,8 +79,8 @@ run:
 | `Deployed from block` | `VITE_ENS_FROM_BLOCK` (frontend; without it the dashboard scans from block 0) |
 | `TopRegistry (holds root)` | `MANDATE_REGISTRY_ADDRESS` (gateway, runner) and `VITE_ENS_TOP_REGISTRY` (frontend) |
 | `MandateRegistrar` | `VITE_ENS_REGISTRAR` (frontend) |
-| `LeashLedger` | `LEASH_LEDGER` (runner) |
-| `LeashAccount sub.agent.root (trader)` | `LEASH_ACCOUNT` (runner) |
+| `ParoleLedger` | `PAROLE_LEDGER` (runner) |
+| `ParoleAccount sub.agent.root (trader)` | `PAROLE_ACCOUNT` (runner) |
 
 If the broadcast stops partway (35 transactions), run the same command again
 with `--resume` instead of starting over.
@@ -107,10 +107,10 @@ gateway (and the same value as `GATEWAY_ADMIN_TOKEN` on the runner), and
 `RUNNER_TOKEN`. Both services refuse to start on mainnet without them. Then:
 
 ```sh
-docker build -f Dockerfile.gateway -t leash-gateway .
-docker build -f Dockerfile.runner -t leash-runner .
-docker run --env-file crates/gateway/.env -v leash-gateway-data:/data -p 4021:4021 leash-gateway
-docker run --env-file crates/agent/.env -v leash-runner-data:/data -p 4030:4030 leash-runner
+docker build -f Dockerfile.gateway -t parole-gateway .
+docker build -f Dockerfile.runner -t parole-runner .
+docker run --env-file crates/gateway/.env -v parole-gateway-data:/data -p 4021:4021 parole-gateway
+docker run --env-file crates/agent/.env -v parole-runner-data:/data -p 4030:4030 parole-runner
 ```
 
 Each service creates its key file in `/data` on first start. Keep that volume:
@@ -126,10 +126,10 @@ and go to Wallets:
 
 1. "Authorize" signs, from root: the `signer` record on each agent name, the
    watcher role on each resolver (older watchers are revoked), the trader on
-   the `LeashAccount`, and the ETH for the watcher's and trader's gas. Every
+   the `ParoleAccount`, and the ETH for the watcher's and trader's gas. Every
    row turns green once it is on chain.
 2. Send a few HBAR to each Hedera wallet shown (runner and gateway) from any
-   Hedera wallet or exchange. Hedera creates the account on arrival; Leash then
+   Hedera wallet or exchange. Hedera creates the account on arrival; Parole then
    opens it to USDC by itself. Send USDC to the runner wallet after that.
 3. "Create topic" makes the HCS topic, writable by the gateway and the runner.
    Put the printed topic in `HCS_TOPIC_ID` on both services and
@@ -155,7 +155,7 @@ On mainnet the code adds these guards by itself:
 - the gateway won't start with `MANDATE_MODE=mock`, and the runner won't start
   without `RUNNER_TOKEN`
 - no service starts with a private key in its environment
-- every payment needs the agent's signature (the same as `LEASH_REQUIRE_SIGNER=1`)
+- every payment needs the agent's signature (the same as `PAROLE_REQUIRE_SIGNER=1`)
 - admin routes (container stop, chaos, mock mandates, topic, AI keys) are refused until `ADMIN_TOKEN` is set
 - the facilitator and mirror default to their mainnet URLs
 - the trader uses mainnet USDC and WETH, refuses to run if the RPC's chain isn't
@@ -181,7 +181,7 @@ and keeps them for the browser session only.
 2. Run one paid request from the dashboard. The receipt shows up on HashScan
    and on the HCS topic.
 3. Run one trade of 0.10 USDC (`POST /v1/trade` on the runner). The tx shows up on
-   Etherscan, and `LeashLedger.spent` goes up at every level.
+   Etherscan, and `ParoleLedger.spent` goes up at every level.
 4. Run the quarantine demo. The watcher writes `quarantined` on `sub.agent.root`,
    the next large payment and swap are refused, and the record is cleared after.
 
@@ -191,6 +191,6 @@ and keeps them for the browser session only.
 | --- | --- |
 | stop one agent | the watcher sets `quarantined` on its name |
 | stop everything | `cast send $TOP 'unregister(uint256)' $(cast keccak root) --account root` |
-| stop trades only | `LeashAccount.setTarget(proxy, 0)` from root, or remove `swap` from `allowedServices` |
+| stop trades only | `ParoleAccount.setTarget(proxy, 0)` from root, or remove `swap` from `allowedServices` |
 | stop a rented container | `POST /v1/resources/{id}/stop` on the gateway with the admin token |
 | stop paying at all | stop the runner service; the agent wallet only spends through it |

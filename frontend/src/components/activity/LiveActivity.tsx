@@ -1,4 +1,4 @@
-import { useLeash } from '../../lib/store'
+import { useParole } from '../../lib/store'
 import type { ActivityEvent } from '../../lib/types'
 import { cx, formatTime } from '../../lib/utils'
 import { describeShort, KIND_TONE } from './eventMeta'
@@ -14,7 +14,7 @@ export function LiveActivity({
   limit?: number
   columns?: boolean
 }) {
-  const { index } = useLeash()
+  const { index } = useParole()
 
   return (
     <ul className={cx(columns && 'gap-x-10 lg:columns-2')}>
