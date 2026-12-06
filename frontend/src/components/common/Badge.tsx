@@ -13,9 +13,9 @@ export function StatusBadge({
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-full border border-line bg-raised font-medium',
+        'inline-flex items-center gap-1.5 border border-current/40 bg-sunken font-bold',
         tone.text,
-        size === 'sm' ? 'h-5 px-2 text-[11.5px]' : 'h-6 px-2.5 text-[12px]',
+        size === 'sm' ? 'h-5 px-1.5 text-[11px]' : 'h-[22px] px-2 text-[11.5px]',
       )}
     >
       <StatusDot status={status} />
@@ -46,16 +46,16 @@ export function Pill({
   className?: string
 }) {
   const tones = {
-    neutral: 'border-line bg-raised text-ink-dim',
-    authority: 'border-authority/35 bg-authority/10 text-authority',
-    delegated: 'border-delegated/35 bg-delegated/10 text-delegated',
-    warn: 'border-warn/35 bg-warn/10 text-warn',
-    blocked: 'border-blocked/35 bg-blocked/10 text-blocked',
+    neutral: 'border-line bg-sunken text-ink-dim',
+    authority: 'border-authority/45 bg-authority-dim text-authority',
+    delegated: 'border-delegated/45 bg-delegated-dim text-delegated',
+    warn: 'border-warn/45 bg-warn-dim text-warn',
+    blocked: 'border-blocked/45 bg-blocked-dim text-blocked',
   }
   return (
     <span
       className={cx(
-        'inline-flex h-5.5 items-center rounded border px-1.5 text-[11.5px] font-medium',
+        'inline-flex h-5 items-center border px-1.5 text-[11px] font-bold',
         tones[tone],
         className,
       )}
@@ -73,7 +73,7 @@ export function QuarantineBadge({ agent, size = 'md' }: { agent: Agent; size?: '
     <span
       title={`${inherited ? `${mandate.quarantinedBy} is quarantined` : 'Quarantined'}: ${mandate.quarantined}`}
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 font-medium text-warn',
+        'inline-flex items-center gap-1.5 border border-warn/45 bg-warn-dim font-bold text-warn',
         size === 'sm' ? 'h-5 px-2 text-[11.5px]' : 'h-6 px-2.5 text-[12px]',
       )}
     >

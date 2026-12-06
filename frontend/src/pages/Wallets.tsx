@@ -25,6 +25,7 @@ import {
 } from '../lib/live/agentWallets'
 import type { EnsNode } from '../lib/live/ens'
 import { connect, currentAccount, explain, hasInjectedWallet } from '../lib/live/wallet'
+import { liveOnly } from '../lib/demo'
 import { useParole } from '../lib/store'
 import { shortHash } from '../lib/utils'
 
@@ -66,12 +67,14 @@ export function Wallets() {
     }
   }, [])
 
+  const reachable = live.active && config.runnerEnabled
   useEffect(() => {
+    if (!reachable) return
     void load()
     void currentAccount().then(setAccount).catch(() => undefined)
     const id = window.setInterval(() => void load(), 15000)
     return () => window.clearInterval(id)
-  }, [load])
+  }, [load, reachable])
 
   const nodeKey = nodes.map((n) => `${n.name}:${n.records?.raw.quarantined ?? ''}:${n.records?.signer ?? ''}`).join('|')
   useEffect(() => {
@@ -89,14 +92,14 @@ export function Wallets() {
     }
   }, [runner?.watcher, runner?.trader, runner?.trader_account, nodeKey])
 
-  if (!live.active || !config.runnerEnabled) {
+  if (!reachable) {
     return (
       <>
         <PageHeader title="Wallets" />
         <Card>
           <EmptyState
             title={live.active ? 'The agent runner is off' : 'Wallets only show live'}
-            body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : 'Turn Demo Mode off in the topbar to see the wallets Parole created.'}
+            body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : liveOnly('the wallets Parole created')}
           />
         </Card>
       </>
@@ -359,7 +362,7 @@ function HederaRow({ title, what, wallet }: { title: string; what: string; walle
           Send to {wallet.evm_address}
           <button
             type="button"
-            className="press ml-2 rounded px-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-authority/60 active:opacity-70"
+            className="press ml-2 px-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-authority/60 active:opacity-70"
             onClick={() => void navigator.clipboard?.writeText(wallet.evm_address)}
           >
             copy

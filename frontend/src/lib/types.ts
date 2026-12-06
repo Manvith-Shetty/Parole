@@ -45,6 +45,13 @@ export interface Agent {
   account: string
 
   mandate?: LiveMandate
+
+  agentContext?: AgentContextRecord
+}
+
+export interface AgentContextRecord {
+  ensName: string
+  value?: string
 }
 
 export interface LiveMandate {

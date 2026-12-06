@@ -295,7 +295,7 @@ export function RunAgentModal({
               <span
                 role="status"
                 className={cx(
-                  'rounded px-2 py-0.5 text-[11.5px] font-medium',
+                  'px-2 py-0.5 text-[11.5px] font-medium',
                   state.tone === 'ok' && 'bg-authority/15 text-authority',
                   state.tone === 'bad' && 'bg-blocked/15 text-blocked',
                   state.tone === 'active' && 'bg-raised text-ink-dim',

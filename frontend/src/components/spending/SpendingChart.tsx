@@ -56,8 +56,8 @@ export function SpendingChart({
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#35e0ae" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#35e0ae" stopOpacity="0" />
+            <stop offset="0%" stopColor="#0c6e47" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#0c6e47" stopOpacity="0" />
           </linearGradient>
         </defs>
 
@@ -69,7 +69,7 @@ export function SpendingChart({
               x2={width - padRight}
               y1={y(tick)}
               y2={y(tick)}
-              stroke="#1a1d23"
+              stroke="#cfcdd6"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />
@@ -79,7 +79,7 @@ export function SpendingChart({
         <path
           d={line}
           fill="none"
-          stroke="#35e0ae"
+          stroke="#0c6e47"
           strokeWidth="1.75"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -93,11 +93,11 @@ export function SpendingChart({
               x2={x(hover!)}
               y1={padTop}
               y2={padTop + innerH}
-              stroke="#2f333b"
+              stroke="#5f5d68"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />
-            <circle cx={x(hover!)} cy={y(active.total)} r="3.5" fill="#08090b" stroke="#35e0ae" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            <circle cx={x(hover!)} cy={y(active.total)} r="3.5" fill="#ffffff" stroke="#0c6e47" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           </>
         )}
       </svg>

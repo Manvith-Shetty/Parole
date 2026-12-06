@@ -5,13 +5,16 @@ policies, services and settings. React + Vite + Tailwind.
 
 It runs in two modes, switched by the **Demo Mode** toggle in the topbar:
 
-- **Live (default)** — reads the real deployment: the ENSv2 mandate tree on
+- **Live** (the default once `VITE_ENS_TOP_REGISTRY` is set) — reads the real deployment: the ENSv2 mandate tree on
   Ethereum (Sepolia or mainnet, set by `VITE_ENS_CHAIN_ID`), and every receipt,
   refusal and quarantine change published to the HCS topic on Hedera (testnet
   or mainnet, set by `VITE_HEDERA_NETWORK`). Revoke, restore, create and
   quarantine are real Ethereum transactions signed in your browser wallet.
-- **Demo** — generated data and a simulation panel, for walking through the
-  product without any network.
+- **Demo** — built-in sample data and a simulation panel, for walking through
+  the product without any network. It is the default when no tree is
+  configured (or when `VITE_DEFAULT_MODE=demo`), and every page then carries a
+  "Sample data" label in the topbar and a banner saying how to point it at a
+  live tree.
 
 ## Run it
 
@@ -111,16 +114,20 @@ transaction's block.
 
 ## Deploying
 
-`npm run build` produces a static `dist/`. The gateway sends no CORS headers,
-so the browser can't call it cross-origin — two ways around that:
+`npm run build` produces a static `dist/`. In a production build the gateway
+and the runner are off unless `VITE_GATEWAY_URL` and `VITE_RUNNER_URL` are set.
+A static deploy with no backend then makes no `/api` or `/runner` calls. The
+checked-in `vercel.json` has only the single-page fallback for that reason.
 
-**Same-origin proxy (recommended)** — leave `VITE_GATEWAY_URL` unset. Tokens
-stay on the backends: the proxy only forwards, and admin calls carry the token
-the user enters. The app
-calls relative `/api/*`; configure whatever serves `dist/` to proxy that prefix
-to the gateway, stripping it:
+The gateway sends no CORS headers, so the browser can't call it cross-origin.
+There are two ways around that:
 
-- Vercel (`vercel.json`): `{ "rewrites": [{ "source": "/api/:path*", "destination": "https://your-gateway/:path*" }] }`
+**Same-origin proxy (recommended)** — set `VITE_GATEWAY_URL=/api` and
+`VITE_RUNNER_URL=/runner`. Tokens stay on the backends: the proxy only
+forwards, and admin calls carry the token the user enters. Configure whatever
+serves `dist/` to proxy each prefix to its backend, stripping it:
+
+- Vercel (`vercel.json`, listed before the `/(.*)` fallback): `{ "source": "/api/:path*", "destination": "https://your-gateway/:path*" }`
 - Netlify (`_redirects`): `/api/*  https://your-gateway/:splat  200`
 - Nginx: `location /api/ { rewrite ^/api/(.*)$ /$1 break; proxy_pass https://your-gateway; }`
 

@@ -23,6 +23,7 @@ import {
 } from '../lib/live/autopilot'
 import type { TopicEntry } from '../lib/live/hedera'
 import { fromAtomic, type AssetInfo } from '../lib/live/runner'
+import { liveOnly } from '../lib/demo'
 import { useParole } from '../lib/store'
 import { cx, money, timeAgo } from '../lib/utils'
 
@@ -102,7 +103,7 @@ export function Autopilot() {
         <Card>
           <EmptyState
             title="Autopilot only runs live"
-            body="Demo Mode is on, so nothing here talks to the agent runner. Turn Demo Mode off in the topbar to watch the real stack and its agents."
+            body={liveOnly('the real stack and its agents')}
           />
         </Card>
       </>
@@ -201,7 +202,7 @@ function AutopilotSwitch({
       >
         <span
           className={cx(
-            'absolute top-0.5 h-3.5 w-3.5 rounded-full bg-canvas transition-transform duration-200',
+            'absolute top-0.5 h-3.5 w-3.5 rounded-full bg-sunken transition-transform duration-200',
             enabled ? 'translate-x-4' : 'translate-x-0.5',
           )}
         />
@@ -731,7 +732,7 @@ function Lane({ n, title, agent, state, children }: { n: number; title: string; 
   return (
     <li
       className={cx(
-        'min-w-0 rounded-lg border bg-raised/40 p-4',
+        'min-w-0 rounded-lg border bg-sunken p-4',
         state === 'working' ? 'border-warn/40' : state === 'blocked' || state === 'failed' ? 'border-blocked/35' : 'border-line',
       )}
     >
@@ -958,7 +959,7 @@ function PlanView({ plan, result }: { plan: IncidentStep; result?: IncidentStep 
       <p className="flex flex-wrap items-center gap-1.5">
         <span className="text-muted">Plan:</span>
         {actions.map((a) => (
-          <code key={label(a)} className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">
+          <code key={label(a)} className="border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">
             {label(a)}
           </code>
         ))}
@@ -1022,7 +1023,7 @@ function TaintedLane({ steps, fmt, audits }: { steps: IncidentStep[]; fmt: Fmt; 
       <QuarantineLines steps={steps} />
       {attempt?.action && (
         <p>
-          <code className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">{label(attempt.action)}</code>
+          <code className="border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">{label(attempt.action)}</code>
         </p>
       )}
       <Paid steps={steps} fmt={fmt} audits={audits} />
@@ -1053,7 +1054,7 @@ function FixLane({ incident, steps, fmt, audits }: { incident: Incident; steps: 
           <div key={i} className="space-y-1.5">
             {order?.action && (
               <p>
-                <code className="rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">{label(order.action)}</code>
+                <code className="border border-line bg-sunken px-1.5 py-0.5 font-mono text-[11.5px] text-ink">{label(order.action)}</code>
               </p>
             )}
             {auth?.decision?.approved && (
@@ -1197,10 +1198,8 @@ function describe(s: IncidentStep, fmt: Fmt): string {
 
 function History({ incidents, asset }: { incidents: Incident[]; asset: AssetInfo }) {
   return (
-    <Card padded={false}>
-      <div className="px-5 pt-5">
-        <CardHead title="Incidents" hint="The last ten, newest first. Every payment in them is on HCS with the agent's mandate chain." />
-      </div>
+    <Card padded={false} title="Incidents">
+      <p className="px-5 pt-3 text-[12px] leading-5 text-muted">The last ten, newest first. Every payment in them is on HCS with the agent's mandate chain.</p>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[720px] text-left text-[12.5px]">
           <thead className="text-faint">

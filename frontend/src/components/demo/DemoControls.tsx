@@ -49,29 +49,26 @@ export function DemoControls({
 
   return (
     <>
-      <div className="fixed bottom-5 left-[252px] z-40 hidden w-[262px] lg:block">
+      <div className={cx('fixed left-[288px] hidden w-[262px] lg:block', open ? 'bottom-11 z-40' : 'bottom-[5px] z-[47]')}>
         {open ? (
-          <div className="animate-enter overflow-hidden rounded-xl border border-delegated/30 bg-surface/95 shadow-[var(--shadow-floating)] backdrop-blur">
-            <header className="flex items-center justify-between border-b border-hairline px-3.5 py-2.5">
-              <span className="flex items-center gap-2 text-[12.5px] font-medium text-ink">
-                <span className="h-1.5 w-1.5 rounded-full bg-delegated" />
-                Demo controls
-              </span>
+          <div className="animate-enter overflow-hidden bg-surface p-[3px] shadow-[var(--shadow-floating)]">
+            <header className="titlebar flex min-h-[26px] items-center justify-between py-0.5 pr-[3px] pl-2">
+              <span className="text-[12px] font-bold text-white">Demo controls</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Hide demo controls"
-                className="press text-faint hover:text-ink"
+                className="bevel-btn flex h-[18px] w-[20px] items-center justify-center text-ink"
               >
-                <svg viewBox="0 0 12 12" className="h-3 w-3">
-                  <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                <svg viewBox="0 0 8 8" className="h-2 w-2" aria-hidden>
+                  <path d="M1 1l6 6M7 1L1 7" fill="none" stroke="currentColor" strokeWidth="1.6" />
                 </svg>
               </button>
             </header>
 
             <div className="space-y-3 p-3.5">
               <div>
-                <label className="mb-1.5 block text-[11.5px] text-faint" htmlFor="demo-agent">
+                <label className="mb-1.5 block text-[12px] text-muted" htmlFor="demo-agent">
                   Acting agent
                 </label>
                 <Select
@@ -127,10 +124,8 @@ function DemoButton({
       type="button"
       onClick={onClick}
       className={cx(
-        'wash press w-full rounded-md border px-3 py-2 text-left text-[12.5px]',
-        tone === 'blocked'
-          ? 'border-line bg-sunken text-ink-dim hover:border-blocked/45 hover:text-blocked'
-          : 'border-line bg-sunken text-ink-dim hover:border-authority/45 hover:text-authority',
+        'bevel-btn min-h-[28px] w-full px-3 text-left text-[12.5px]',
+        tone === 'blocked' ? 'text-blocked!' : '',
       )}
     >
       {children}

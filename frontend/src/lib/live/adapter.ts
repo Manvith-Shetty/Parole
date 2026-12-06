@@ -361,6 +361,7 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       })),
       policyId: `ens:${node.name}`,
       account: node.owner ?? '',
+      agentContext: { ensName: node.name, value: records?.agentContext },
       mandate: {
         name: node.name,
         label: node.label,

@@ -225,7 +225,7 @@ export function CreateLiveAgentModal({
                   {money(ceiling)} of {money(parent.authority)} still undelegated
                 </p>
               </div>
-              <div className="mt-3 flex h-3 w-full overflow-hidden rounded bg-[#191c22]">
+              <div className="mt-3 flex h-3 w-full overflow-hidden well p-px">
                 <div
                   className={over ? 'bg-blocked/70' : 'bg-authority/60'}
                   style={{ width: `${Math.min(1, ratio(typeof budget === 'number' ? budget : 0, ceiling)) * 100}%` }}

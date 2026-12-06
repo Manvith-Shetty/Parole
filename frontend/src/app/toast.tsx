@@ -41,7 +41,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-5 bottom-5 z-[70] flex w-[min(22rem,calc(100vw-2.5rem))] flex-col gap-2">
+      <div className="pointer-events-none fixed right-4 bottom-12 z-[70] flex w-[min(22rem,calc(100vw-2.5rem))] flex-col gap-2">
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
         ))}
@@ -51,9 +51,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 const TONE: Record<ToastTone, { mark: string; ring: string; text: string }> = {
-  success: { mark: '✓', ring: 'border-authority/40', text: 'text-authority' },
-  blocked: { mark: '✕', ring: 'border-blocked/45', text: 'text-blocked' },
-  info: { mark: '•', ring: 'border-delegated/40', text: 'text-delegated' },
+  success: { mark: '✓', ring: 'border-authority', text: 'text-authority' },
+  blocked: { mark: '✕', ring: 'border-blocked', text: 'text-blocked' },
+  info: { mark: '•', ring: 'border-delegated', text: 'text-delegated' },
 }
 
 function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
@@ -68,20 +68,20 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
     <div
       role="status"
       className={cx(
-        'animate-toast-in pointer-events-auto flex gap-3 rounded-lg border bg-raised/95 p-3.5 shadow-[var(--shadow-floating)] backdrop-blur',
+        'animate-toast-in pointer-events-auto flex gap-3 border-l-4 bg-surface p-3.5 shadow-[var(--shadow-floating)]',
         tone.ring,
       )}
     >
-      <span className={cx('mt-px font-display text-sm leading-5', tone.text)}>{tone.mark}</span>
+      <span className={cx('mt-px text-sm leading-5 font-bold', tone.text)}>{tone.mark}</span>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] leading-5 font-medium text-ink">{toast.title}</p>
+        <p className="text-[13px] leading-5 font-bold text-ink">{toast.title}</p>
         {toast.body && <p className="mt-0.5 text-[12px] leading-5 text-muted">{toast.body}</p>}
       </div>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss"
-        className="-mt-1 -mr-1 h-6 w-6 shrink-0 rounded text-faint hover:text-ink"
+        className="bevel-btn -mt-1 -mr-1 h-5 w-5 shrink-0 text-[12px] leading-none text-ink"
       >
         ×
       </button>

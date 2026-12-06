@@ -32,31 +32,31 @@ export function Drawer({
         type="button"
         aria-label="Close panel"
         onClick={onClose}
-        className="absolute inset-0 bg-[#040507]/70"
+        className="absolute inset-0 bg-ink/25"
       />
       <aside
         role="dialog"
         aria-modal="true"
-        className="animate-slide-in absolute top-0 right-0 flex h-full w-[min(26rem,100vw)] flex-col border-l border-line bg-surface shadow-[var(--shadow-floating)]"
+        className="animate-slide-in absolute top-0 right-0 flex h-full w-[min(26rem,100vw)] flex-col bg-surface p-[3px] shadow-[var(--shadow-floating)]"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-hairline px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-semibold text-ink">{title}</h2>
-            {subtitle && <div className="mt-1.5">{subtitle}</div>}
+        <header className="border-b border-hairline">
+          <div className="titlebar flex min-h-[26px] items-center justify-between gap-3 py-0.5 pr-[3px] pl-2">
+            <h2 className="min-w-0 truncate text-[12px] leading-5 font-bold text-white">{title}</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="bevel-btn flex h-[18px] w-[20px] shrink-0 items-center justify-center text-ink"
+            >
+              <svg viewBox="0 0 8 8" className="h-2 w-2" aria-hidden>
+                <path d="M1 1l6 6M7 1L1 7" fill="none" stroke="currentColor" strokeWidth="1.6" />
+              </svg>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="wash press -mt-1 -mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-faint hover:text-ink"
-          >
-            <svg viewBox="0 0 14 14" className="h-3.5 w-3.5">
-              <path d="M2 2l10 10M12 2L2 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
+          {subtitle && <div className="px-4 py-3">{subtitle}</div>}
         </header>
-        <div className="flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <footer className="border-t border-hairline px-5 py-4">{footer}</footer>}
+        <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
+        {footer && <footer className="border-t border-hairline px-4 py-3">{footer}</footer>}
       </aside>
     </div>
   )

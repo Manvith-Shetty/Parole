@@ -34,8 +34,7 @@ export function Menu({ items, label = 'Actions' }: { items: MenuItem[]; label?: 
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={cx(
-          'wash press flex h-7 w-7 items-center justify-center rounded-md',
-          open ? 'bg-raised text-ink' : 'text-faint hover:text-ink',
+          'bevel-btn flex h-6 w-6 items-center justify-center text-ink',
         )}
       >
         <svg viewBox="0 0 4 16" className="h-3.5 w-3.5" aria-hidden>
@@ -45,7 +44,7 @@ export function Menu({ items, label = 'Actions' }: { items: MenuItem[]; label?: 
         </svg>
       </button>
       {open && (
-        <div className="animate-enter absolute top-8 right-0 z-30 w-44 overflow-hidden rounded-lg border border-line bg-raised py-1 shadow-[var(--shadow-floating)]">
+        <div className="absolute top-7 right-0 z-30 w-48 overflow-hidden bg-surface p-[3px] shadow-[var(--shadow-floating)]">
           {items.map((item) => (
             <button
               key={item.label}
@@ -56,10 +55,8 @@ export function Menu({ items, label = 'Actions' }: { items: MenuItem[]; label?: 
                 item.onSelect()
               }}
               className={cx(
-                'press block w-full px-3 py-1.5 text-left text-[12.5px] disabled:pointer-events-none disabled:opacity-35',
-                item.danger
-                  ? 'wash text-blocked'
-                  : 'wash text-ink-dim hover:text-ink',
+                'block w-full px-3 py-1.5 text-left text-[12.5px] hover:bg-accent hover:text-white focus-visible:bg-accent focus-visible:text-white active:bg-accent/90 disabled:pointer-events-none disabled:opacity-40',
+                item.danger ? 'font-bold text-blocked' : 'text-ink',
               )}
             >
               {item.label}

@@ -15,12 +15,12 @@ export function Kpi({
   chart?: ReactNode
 }) {
   return (
-    <div className="flex flex-col justify-between rounded-xl border border-line bg-surface p-4 shadow-[var(--shadow-raised)]">
-      <p className="text-[12.5px] text-muted">{label}</p>
-      <p className={cx('numeric mt-2.5 text-[30px] leading-none font-semibold', tone)}>{value}</p>
+    <div className="window flex flex-col justify-between p-4">
+      <p className="text-[12px] font-bold text-ink-dim">{label}</p>
+      <p className={cx('numeric well mt-2 px-2.5 py-2 text-[24px] leading-none font-bold', tone)}>{value}</p>
       <div className="mt-3 min-h-[18px]">
         {chart}
-        {footnote && <p className="text-[12px] leading-4 text-faint">{footnote}</p>}
+        {footnote && <p className="text-[12px] leading-4 text-muted">{footnote}</p>}
       </div>
     </div>
   )

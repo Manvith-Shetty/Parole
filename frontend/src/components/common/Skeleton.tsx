@@ -4,7 +4,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       className={cx(
-        'animate-pulse rounded bg-[linear-gradient(90deg,#14171c,#1b1f26,#14171c)] bg-[length:200%_100%]',
+        'animate-pulse bg-hairline/70',
         className,
       )}
     />

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from '../components/layout/Sidebar'
 import { Topbar } from '../components/layout/Topbar'
+import { Taskbar } from '../components/layout/Taskbar'
 import { CommandMenu } from '../components/layout/CommandMenu'
 import { CreateAgentModal } from '../components/agents/CreateAgentModal'
 import { CreateLiveAgentModal } from '../components/agents/CreateLiveAgentModal'
@@ -56,40 +57,52 @@ export function AppShell() {
   }, [scanErrors, push])
 
   return (
-    <div className="flex min-h-screen bg-canvas">
-      <div className="sticky top-0 hidden h-screen lg:block">
+    <div className="flex min-h-screen gap-3 pb-9">
+      <div className="sticky top-3 mt-3 ml-3 hidden h-[calc(100vh-36px-24px)] lg:block">
         <Sidebar />
       </div>
 
       {navOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div className="fixed inset-0 z-[45] lg:hidden">
           <button
             type="button"
             aria-label="Close navigation"
             onClick={() => setNavOpen(false)}
-            className="absolute inset-0 bg-[#040507]/70"
+            className="absolute inset-0 bg-ink/25"
           />
-          <div className="animate-slide-in absolute top-0 left-0 h-full">
+          <div className="animate-slide-in absolute top-2 bottom-11 left-2">
             <Sidebar onNavigate={() => setNavOpen(false)} />
           </div>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col px-3 pt-3 lg:pl-0">
         <Topbar
           onOpenCommand={() => ui.setCommandOpen(true)}
           onOpenNav={() => setNavOpen(true)}
         />
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 lg:px-8 lg:py-8">
+        <main className="mx-auto w-full max-w-[1320px] flex-1 px-1 pt-5 pb-8 lg:px-3">
           {demoMode && (
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-delegated/35 bg-delegated/[0.07] px-4 py-3">
-              <p className="copy text-[13px] text-ink-dim">
-                <span className="font-medium text-delegated">Simulated data.</span> Agents, payments and receipts here
-                are generated for the demo. Nothing touches {config.ensNetworkLabel} or {config.hederaNetworkName}.
-              </p>
-              <Button size="sm" onClick={() => setDemoMode(false)}>
-                Show the live system
-              </Button>
+            <div className="window mb-4 flex flex-wrap items-center justify-between gap-3 border-l-4 border-delegated px-4 py-3">
+              <div className="copy min-w-0 flex-1 space-y-1 text-[13px] text-ink-dim">
+                <p>
+                  <span className="bg-delegated-dim px-1 font-bold text-delegated">Sample data.</span> The agents, payments and receipts on
+                  this page are built-in sample data. Nothing here is read from or sent to {config.ensNetworkLabel} or{' '}
+                  {config.hederaNetworkName}.
+                </p>
+                {!config.treeConfigured && (
+                  <p className="text-[12.5px] text-muted">
+                    To read a live tree, set <Env name="VITE_ENS_TOP_REGISTRY" />, <Env name="VITE_ENS_REGISTRAR" /> and{' '}
+                    <Env name="VITE_ENS_FROM_BLOCK" /> to a deployed Parole tree, and <Env name="VITE_GATEWAY_URL" /> and{' '}
+                    <Env name="VITE_RUNNER_URL" /> to your gateway and runner. The README shows how to run them locally.
+                  </p>
+                )}
+              </div>
+              {config.treeConfigured && (
+                <Button size="sm" onClick={() => setDemoMode(false)}>
+                  Show the live system
+                </Button>
+              )}
             </div>
           )}
           <Outlet />
@@ -175,6 +188,14 @@ export function AppShell() {
         }}
       />
 
+      <Taskbar
+        startLabel={navOpen ? 'Close navigation' : 'Open navigation or search'}
+        onStart={() => {
+          if (window.matchMedia('(min-width: 1024px)').matches) ui.setCommandOpen(true)
+          else setNavOpen((v) => !v)
+        }}
+      />
+
       <DemoControls
         onRequestCreate={(parentId) => ui.openCreate(parentId)}
         onRequestRevoke={(agentId) => {
@@ -184,4 +205,8 @@ export function AppShell() {
       />
     </div>
   )
+}
+
+function Env({ name }: { name: string }) {
+  return <code className="border border-hairline bg-sunken px-1 py-px font-mono text-[11.5px] text-ink">{name}</code>
 }

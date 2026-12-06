@@ -147,11 +147,16 @@ const hederaPreset = HEDERA_PRESETS[hederaNetwork]
 
 const topRegistry = read('VITE_ENS_TOP_REGISTRY', '')
 const registrar = read('VITE_ENS_REGISTRAR', '')
+const treeConfigured = /^0x[0-9a-fA-F]{40}$/.test(topRegistry)
+
+const productionBuild = env.PROD === true
+const gatewaySet = read('VITE_GATEWAY_URL', '') !== ''
+const runnerSet = read('VITE_RUNNER_URL', '') !== ''
 
 export type DataMode = 'live' | 'demo'
 
 export const config = {
-  defaultMode: (read('VITE_DEFAULT_MODE', 'live') === 'demo' ? 'demo' : 'live') as DataMode,
+  defaultMode: (read('VITE_DEFAULT_MODE', 'live') !== 'demo' && treeConfigured ? 'live' : 'demo') as DataMode,
 
   ensChainId,
   ensChainName,
@@ -164,7 +169,7 @@ export const config = {
   topRegistry,
   registrar,
   fromBlock: BigInt(read('VITE_ENS_FROM_BLOCK', '0')),
-  treeConfigured: /^0x[0-9a-fA-F]{40}$/.test(topRegistry),
+  treeConfigured,
 
   hederaNetwork,
   hederaNetworkName: read('VITE_HEDERA_NETWORK_NAME', hederaPreset.name),
@@ -177,7 +182,7 @@ export const config = {
   assetDecimals: Number(read('VITE_ASSET_DECIMALS', '6')),
   assetTokenId: read('VITE_ASSET_TOKEN_ID', hederaPreset.tokenId),
 
-  gatewayEnabled: read('VITE_GATEWAY_ENABLED', 'true') !== 'false',
+  gatewayEnabled: read('VITE_GATEWAY_ENABLED', 'true') !== 'false' && (gatewaySet || !productionBuild),
   gatewayUrl: read('VITE_GATEWAY_URL', profile === 'mainnet' ? '/api-mainnet' : '/api').replace(/\/$/, ''),
 
   pollMs: Number(read('VITE_POLL_MS', '15000')),
@@ -195,7 +200,7 @@ export const config = {
   serviceLabels: pairs('VITE_STACK_SERVICE_LABELS', 'cache=Redis cache,api=Python API,web=Web front end'),
   diagnosisEstimate: Number(read('VITE_AUTOPILOT_DIAGNOSIS_ESTIMATE', '1000')),
 
-  runnerEnabled: read('VITE_RUNNER_ENABLED', 'true') !== 'false',
+  runnerEnabled: read('VITE_RUNNER_ENABLED', 'true') !== 'false' && (runnerSet || !productionBuild),
   runnerUrl: read('VITE_RUNNER_URL', profile === 'mainnet' ? '/runner-mainnet' : '/runner').replace(/\/$/, ''),
 }
 

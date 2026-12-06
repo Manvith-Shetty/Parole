@@ -21,12 +21,12 @@ export function Topbar({
   const testnet = network === 'hedera-testnet'
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-canvas/80 px-4 backdrop-blur-md lg:px-6">
+    <header className="window sticky top-3 z-30 flex h-12 items-center gap-2 px-2.5">
       <button
         type="button"
         onClick={onOpenNav}
         aria-label="Open navigation"
-        className="wash press flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted lg:hidden"
+        className="bevel-btn flex h-8 w-8 items-center justify-center text-ink lg:hidden"
       >
         <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden>
           <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
@@ -40,13 +40,13 @@ export function Topbar({
       <button
         type="button"
         onClick={onOpenCommand}
-        className="wash press group hidden h-8.5 w-full max-w-sm items-center gap-2.5 rounded-md border border-line bg-sunken px-3 text-left hover:border-line-strong sm:flex"
+        className="well group hidden h-8 w-full max-w-sm items-center gap-2.5 px-2.5 text-left hover:bg-raised focus-visible:outline-offset-[-4px] active:bg-hairline/40 sm:flex"
       >
-        <IconSearch className="h-3.5 w-3.5 text-faint" />
-        <span className="flex-1 truncate text-[12.5px] text-faint group-hover:text-muted">
+        <IconSearch className="h-3.5 w-3.5 text-ink-dim" />
+        <span className="flex-1 truncate text-[12.5px] text-muted group-hover:text-ink-dim">
           Search agents, transactions, policies...
         </span>
-        <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[10.5px] text-faint">
+        <kbd className="border border-line bg-surface px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
           ⌘K
         </kbd>
       </button>
@@ -56,7 +56,7 @@ export function Topbar({
           type="button"
           onClick={onOpenCommand}
           aria-label="Search"
-          className="wash press flex h-8 w-8 items-center justify-center rounded-md border border-line text-muted sm:hidden"
+          className="bevel-btn flex h-8 w-8 items-center justify-center text-ink sm:hidden"
         >
           <IconSearch className="h-3.5 w-3.5" />
         </button>
@@ -65,15 +65,16 @@ export function Topbar({
           type="button"
           onClick={() => setDemoMode(!demoMode)}
           aria-pressed={demoMode}
+          title={demoMode ? 'Showing sample data. Click to switch to live data.' : 'Switch to sample data'}
           className={cx(
-            'wash press hidden h-8 items-center gap-2 rounded-md border px-2.5 text-[12px] md:inline-flex',
+            'bevel-btn h-8 items-center gap-2 px-3 text-[12px]',
             demoMode
-              ? 'border-delegated/40 bg-delegated/10 text-delegated'
-              : 'border-line bg-raised text-muted hover:text-ink',
+              ? 'inline-flex bg-delegated-dim! font-bold text-delegated!'
+              : 'hidden md:inline-flex',
           )}
         >
-          Demo Mode
-          <span className={cx('h-1.5 w-1.5 rounded-full', demoMode ? 'bg-delegated' : 'bg-[#4b525d]')} />
+          {demoMode ? 'Sample data' : 'Demo Mode'}
+          <span className={cx('h-2 w-2 rounded-full', demoMode ? 'bg-delegated' : 'bg-idle')} />
         </button>
 
         {live.active ? (
@@ -87,7 +88,7 @@ export function Topbar({
                       live.errors.ens || live.errors.hcs ? 'bg-warn' : 'animate-pulse-dot bg-authority',
                     )}
                   />
-                  <span className={cx('font-medium', profile === 'mainnet' ? 'text-warn' : 'text-ink')}>
+                  <span className={cx('font-bold', profile === 'mainnet' ? 'text-warn' : 'text-ink')}>
                     {profile === 'mainnet' ? 'Mainnet' : 'Testnet'}
                   </span>
                   <span className="hidden text-muted lg:inline">
@@ -120,7 +121,7 @@ export function Topbar({
             <Dropdown
               label={
                 <>
-                  <span className="animate-pulse-dot h-1.5 w-1.5 rounded-full bg-authority" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-delegated" />
                   {NETWORK_LABEL[network]}
                   <Chevron />
                 </>
@@ -131,9 +132,12 @@ export function Topbar({
                 { label: NETWORK_LABEL['hedera-mainnet'], active: !testnet, onSelect: () => setNetwork('hedera-mainnet') },
               ]}
             />
-            <div className="hidden h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)] md:flex">
+            <div
+              title="A sample wallet. Nothing is connected."
+              className="well hidden h-8 items-center gap-2 px-2.5 text-[12px] text-ink-dim md:flex"
+            >
+              <span className="text-muted">Sample</span>
               <span className="font-mono text-[11.5px]">{WALLET_ADDRESS}</span>
-              <span className="h-1.5 w-1.5 rounded-full bg-authority" aria-label="Connected" />
             </div>
           </>
         )}
@@ -156,7 +160,7 @@ function WalletButton() {
         target="_blank"
         rel="noreferrer"
         title={`Signs tree changes on ${config.ensNetworkLabel}`}
-        className="wash press hidden h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)] md:inline-flex"
+        className="bevel-btn hidden h-8 items-center gap-2 px-2.5 text-[12px] md:inline-flex"
       >
         <span className="font-mono text-[11.5px]">
           {live.account.slice(0, 6)}…{live.account.slice(-4)}
@@ -188,7 +192,7 @@ function WalletButton() {
           setBusy(false)
         }
       }}
-      className="wash press hidden h-8 items-center gap-2 rounded-md border border-authority/40 bg-authority/10 px-2.5 text-[12px] font-medium text-authority disabled:opacity-50 md:inline-flex"
+      className="bevel-btn hidden h-8 items-center gap-2 px-3 text-[12px] font-bold disabled:opacity-50 md:inline-flex"
     >
       {busy ? 'Connecting…' : 'Connect wallet'}
     </button>
@@ -197,8 +201,8 @@ function WalletButton() {
 
 function Chevron() {
   return (
-    <svg viewBox="0 0 12 12" className="h-3 w-3 text-faint" aria-hidden>
-      <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    <svg viewBox="0 0 12 12" className="h-2.5 w-2.5 text-ink" aria-hidden>
+      <path d="M2 4h8L6 8.5z" fill="currentColor" />
     </svg>
   )
 }
@@ -238,12 +242,12 @@ function Dropdown({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="wash press inline-flex h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)]"
+        className="bevel-btn inline-flex h-8 items-center gap-2 px-2.5 text-[12px]"
       >
         {label}
       </button>
       {open && (
-        <div className="animate-enter absolute top-9.5 right-0 z-40 w-48 rounded-lg border border-line bg-raised py-1 shadow-[var(--shadow-floating)]">
+        <div className="absolute top-9 right-0 z-40 w-56 bg-surface p-[3px] shadow-[var(--shadow-floating)]">
           {items.map((item) => (
             <button
               key={item.label}
@@ -252,10 +256,10 @@ function Dropdown({
                 item.onSelect()
                 setOpen(false)
               }}
-              className="wash press flex w-full items-center justify-between px-3 py-1.5 text-left text-[12.5px] text-ink-dim hover:text-ink"
+              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[12.5px] text-ink hover:bg-accent hover:text-white focus-visible:bg-accent focus-visible:text-white active:bg-accent/90"
             >
               {item.label}
-              {item.active && <span className="text-authority">●</span>}
+              {item.active && <span aria-label="selected">●</span>}
             </button>
           ))}
         </div>
@@ -275,12 +279,12 @@ function UserMenu() {
         aria-label="Account menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="press flex h-8 w-8 items-center justify-center rounded-md bg-[linear-gradient(135deg,#35e0ae,#7a6bff)] font-display text-[11px] font-bold text-[#06100c] hover:opacity-90"
+        className="bevel-btn flex h-8 w-8 items-center justify-center text-[11px] font-bold"
       >
         MS
       </button>
       {open && (
-        <div className="animate-enter absolute top-9.5 right-0 z-40 w-44 rounded-lg border border-line bg-raised py-1 shadow-[var(--shadow-floating)]">
+        <div className="absolute top-9 right-0 z-40 w-44 bg-surface p-[3px] shadow-[var(--shadow-floating)]">
           {[
             { label: 'Settings', to: '/settings' },
             { label: 'Activity', to: '/activity' },
@@ -292,7 +296,7 @@ function UserMenu() {
                 setOpen(false)
                 navigate(item.to)
               }}
-              className="wash press block w-full px-3 py-1.5 text-left text-[12.5px] text-ink-dim hover:text-ink"
+              className="block w-full px-3 py-1.5 text-left text-[12.5px] text-ink hover:bg-accent hover:text-white focus-visible:bg-accent focus-visible:text-white active:bg-accent/90"
             >
               {item.label}
             </button>

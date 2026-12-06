@@ -3,9 +3,9 @@ import { cx, money, ratio } from '../../lib/utils'
 type Size = 'xs' | 'sm' | 'md' | 'lg'
 
 const HEIGHT: Record<Size, string> = {
-  xs: 'h-1',
-  sm: 'h-1.5',
-  md: 'h-2.5',
+  xs: 'h-2',
+  sm: 'h-2.5',
+  md: 'h-3',
   lg: 'h-4',
 }
 
@@ -37,19 +37,19 @@ export function AuthorityMeter({
   return (
     <div
       className={cx(
-        'flex w-full overflow-hidden rounded-full bg-[#191c22]',
+        'well flex w-full overflow-hidden p-px',
         HEIGHT[size],
         className,
       )}
     >
       <div className={spentTone} style={{ width: `${spentPct}%` }} />
       <div
-        className={muted ? 'bg-idle/25' : 'bg-delegated/55'}
+        className={muted ? 'bg-idle/25' : 'bg-delegated/70'}
         style={{
           width: `${delegatedPct}%`,
           backgroundImage: muted
             ? undefined
-            : 'repeating-linear-gradient(115deg, rgba(122,107,255,0.95) 0 3px, rgba(122,107,255,0.42) 3px 6px)',
+            : 'repeating-linear-gradient(115deg, var(--color-delegated) 0 3px, color-mix(in oklab, var(--color-delegated) 45%, white) 3px 6px)',
         }}
       />
     </div>
@@ -70,13 +70,13 @@ export function MeterLegend({
   const items = [
     { label: 'Spent', value: spent, swatch: 'bg-authority' },
     { label: 'Delegated, unspent', value: reserved, swatch: 'bg-delegated/70' },
-    { label: 'Free', value: free, swatch: 'bg-[#2b2f37]' },
+    { label: 'Free', value: free, swatch: 'bg-sunken border border-line' },
   ]
   return (
     <dl className={cx('flex flex-wrap gap-x-6 gap-y-2', className)}>
       {items.map((item) => (
         <div key={item.label} className="flex items-baseline gap-2">
-          <span className={cx('inline-block h-2 w-2 shrink-0 translate-y-px rounded-sm', item.swatch)} />
+          <span className={cx('inline-block h-2.5 w-2.5 shrink-0 translate-y-px', item.swatch)} />
           <dt className="text-[12px] text-muted">{item.label}</dt>
           <dd className="numeric text-[13px] font-medium text-ink">{money(item.value)}</dd>
         </div>
@@ -105,10 +105,10 @@ export function LimitBar({
     blocked: 'bg-blocked',
   }
   return (
-    <div className={cx('h-1.5 w-full overflow-hidden rounded-full bg-[#191c22]', className)}>
+    <div className={cx('well h-2.5 w-full overflow-hidden p-px', className)}>
       <div
         className={cx(
-          'h-full w-full origin-left rounded-full transition-transform duration-500 ease-[var(--ease-out-soft)]',
+          'h-full w-full origin-left transition-transform duration-500 ease-[var(--ease-out-soft)]',
           colors[resolved],
         )}
         style={{ transform: `scaleX(${pct / 100})` }}

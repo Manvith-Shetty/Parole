@@ -1,9 +1,5 @@
 {
   "rewrites": [
-    { "source": "/api-mainnet/:path*", "destination": "https://your-mainnet-gateway.example.com/:path*" },
-    { "source": "/runner-mainnet/:path*", "destination": "https://your-mainnet-runner.example.com/:path*" },
-    { "source": "/api/:path*", "destination": "https://leash-gateway-production.up.railway.app/:path*" },
-    { "source": "/runner/:path*", "destination": "https://leash-runner-production-8714.up.railway.app/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

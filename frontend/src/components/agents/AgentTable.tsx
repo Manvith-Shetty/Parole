@@ -55,7 +55,7 @@ export function AgentTable({
             return (
               <tr
                 key={agent.id}
-                className="group border-b border-hairline last:border-0 hover:bg-white/[0.02]"
+                className="group border-b border-hairline last:border-0 hover:bg-accent-soft"
               >
                 <td className="py-2.5 pr-4">
                   <Link to={`/agents/${agent.id}`} className="block min-w-0">

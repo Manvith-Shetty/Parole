@@ -15,7 +15,7 @@ import {
   IconWallet,
 } from './icons'
 
-const NAV = [
+export const NAV = [
   { to: '/', label: 'Overview', Icon: IconOverview, end: true },
   { to: '/agents', label: 'Agents', Icon: IconAgents },
   { to: '/services', label: 'Services', Icon: IconServices },
@@ -31,12 +31,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { network, live } = useParole()
 
   return (
-    <nav className="flex h-full w-[232px] shrink-0 flex-col border-r border-line bg-[#0a0b0e]">
-      <div className="flex h-14 items-center gap-2.5 px-5">
-        <Wordmark />
+    <nav aria-label="Main" className="window flex h-full w-[240px] shrink-0 flex-col p-[3px]">
+      <div className="titlebar flex h-[28px] items-center gap-2 px-1.5">
+        <img src="/parole-logo.svg" alt="" className="h-[18px] w-[18px] shrink-0 object-cover" />
+        <span className="text-[13px] font-bold text-white">Parole</span>
       </div>
 
-      <ul className="flex-1 space-y-0.5 px-3 pt-2">
+      <ul className="flex-1 space-y-0.5 overflow-y-auto p-2">
         {NAV.map(({ to, label, Icon, end }) => (
           <li key={to}>
             <NavLink
@@ -45,23 +46,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               onClick={onNavigate}
               className={({ isActive }) =>
                 cx(
-                  'wash press group relative flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-[13px]',
+                  'flex h-9 items-center gap-3 px-2.5 text-[14px] focus-visible:outline-offset-[-3px]',
                   isActive
-                    ? 'bg-raised text-ink shadow-[var(--shadow-raised)]'
-                    : 'text-muted hover:text-ink-dim',
+                    ? 'bg-accent font-bold text-white'
+                    : 'text-ink hover:bg-accent-soft active:bg-accent/15',
                 )
               }
             >
               {({ isActive }) => (
                 <>
-                  <span
-                    aria-hidden
-                    className={cx(
-                      'absolute top-1.5 -left-3 h-5.5 w-0.5 rounded-r-full',
-                      isActive ? 'bg-authority' : 'bg-transparent',
-                    )}
-                  />
-                  <Icon className={cx('h-4 w-4', isActive ? 'text-authority' : 'text-faint')} />
+                  <Icon className={cx('h-[18px] w-[18px] shrink-0', isActive ? 'text-white' : 'text-accent')} />
                   {label}
                 </>
               )}
@@ -70,26 +64,16 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </ul>
 
-      <div className="space-y-4 border-t border-hairline px-5 py-4">
+      <div className="well m-1 space-y-3 px-3 py-3">
         {live.active ? <LiveFooter /> : (
-          <>
-            <div>
-              <p className="text-[11.5px] text-faint">Network</p>
-              <p className="mt-1 text-[13px] text-ink">
-                {NETWORK_LABEL[network]}
-              </p>
-              <p className="mt-0.5 flex items-center gap-1.5 text-[12px] text-authority">
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-pulse-dot h-1.5 w-1.5 rounded-full bg-authority" />
-                </span>
-                Connected
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-faint">Wallet</p>
-              <p className="numeric mt-1 text-[13px] text-ink">0.00 HBAR</p>
-            </div>
-          </>
+          <div>
+            <p className="text-[11.5px] text-muted">Network</p>
+            <p className="mt-1 text-[13px] font-bold text-ink">{NETWORK_LABEL[network]}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-[12px] font-bold text-delegated">
+              <span className="h-1.5 w-1.5 rounded-full bg-delegated" />
+              Sample data, not connected
+            </p>
+          </div>
         )}
       </div>
     </nav>
@@ -112,19 +96,19 @@ function LiveFooter() {
   return (
     <>
       <div>
-        <p className="text-[11.5px] text-faint">Network</p>
+        <p className="text-[11.5px] text-muted">Network</p>
         <SourceLine label={config.hederaNetworkName} ok={!live.errors.hcs} detail={live.errors.hcs} />
         <SourceLine label={`ENS · ${config.ensChainName}`} ok={!live.errors.ens} detail={live.errors.ens} />
       </div>
       <div>
-        <p className="text-[11.5px] text-faint">Shared agent wallet</p>
+        <p className="text-[11.5px] text-muted">Shared agent wallet</p>
         {payer ? (
           <>
             <a
               href={hashscanUrl('account', payer.id)}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 block font-mono text-[12px] text-ink hover:text-authority active:opacity-70"
+              className="mt-1 block font-mono text-[12px] text-accent underline hover:text-ink active:opacity-70"
             >
               {payer.id}
             </a>
@@ -147,10 +131,10 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
       <img
         src="/parole-logo.svg"
         alt=""
-        className="h-6.5 w-6.5 shrink-0 rounded-[7px] object-cover ring-1 ring-line"
+        className="h-6 w-6 shrink-0 object-cover"
       />
       {!compact && (
-        <span className="font-display text-[15px] font-semibold tracking-[-0.02em] text-ink">
+        <span className="text-[14px] font-bold text-ink">
           Parole
         </span>
       )}

@@ -20,9 +20,9 @@ export function SpendingByAgent({ rows, total }: { rows: AgentSpend[]; total: nu
               <span className="numeric shrink-0 text-[13px] text-ink">{money(spent)}</span>
             </div>
             <div className="mt-1.5 flex items-center gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#191c22]">
+              <div className="h-2.5 flex-1 overflow-hidden well p-px">
                 <div
-                  className="h-full w-full origin-left rounded-full bg-[linear-gradient(90deg,#1f8f75,#35e0ae)] transition-transform duration-500 ease-[var(--ease-out-soft)]"
+                  className="h-full w-full origin-left bg-authority transition-transform duration-500 ease-[var(--ease-out-soft)]"
                   style={{ transform: `scaleX(${share})` }}
                 />
               </div>

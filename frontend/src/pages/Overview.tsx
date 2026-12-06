@@ -74,9 +74,8 @@ export function Overview() {
         </div>
       )}
 
-      <Card padded={false} className="mt-6 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-4 px-5 pt-5">
-          <h2 className="text-[15px] font-semibold text-ink">Agent authority tree</h2>
+      <Card padded={false} title="Agent authority tree" className="mt-6 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-end gap-4 px-4 pt-3">
           <Legend />
         </div>
         <div className="px-2 pt-2 pb-5">
@@ -112,12 +111,13 @@ export function Overview() {
         </div>
       </Card>
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
-        <Card padded={false}>
-          <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
-            <h2 className="text-[13px] font-semibold tracking-normal text-ink">Recent payments</h2>
-            {live.active && <LiveBadge />}
-          </div>
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Card padded={false} title="Recent payments">
+          {live.active && (
+            <div className="flex items-center justify-end border-b border-hairline px-4 py-2">
+              <LiveBadge />
+            </div>
+          )}
           <div className="px-3 py-2">
             {payments.length === 0 ? (
               <p className="copy px-2 py-6 text-[13px] text-muted">
@@ -128,10 +128,9 @@ export function Overview() {
             )}
           </div>
         </Card>
-        <Card padded={false}>
-          <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
-            <h2 className="text-[13px] font-semibold tracking-normal text-ink">Policy decisions</h2>
-            <span className="text-[11.5px] text-faint">Every payment is checked first</span>
+        <Card padded={false} title="Policy decisions">
+          <div className="border-b border-hairline px-4 py-2">
+            <span className="text-[12px] text-muted">Every payment is checked first</span>
           </div>
           <div className="px-3 py-2">
             {decisions.length === 0 ? (
@@ -143,7 +142,7 @@ export function Overview() {
         </Card>
       </div>
 
-      <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHead title="Spend over time" />
           <div className="mt-5">
@@ -176,7 +175,7 @@ function DecisionList({ events, onSelect }: { events: ActivityEvent[]; onSelect:
               <span className="numeric w-10 shrink-0 pt-px text-[12px] text-faint">{formatTime(event.timestamp)}</span>
               <span
                 className={cx(
-                  'shrink-0 rounded px-1.5 py-px text-[11px] font-medium',
+                  'shrink-0 px-1.5 py-px text-[11px] font-medium',
                   approved ? 'bg-authority/12 text-authority' : 'bg-blocked/12 text-blocked',
                 )}
               >
@@ -208,7 +207,7 @@ function Legend() {
   const items = [
     { label: 'Spent', className: 'bg-authority' },
     { label: 'Delegated', className: 'bg-delegated/70' },
-    { label: 'Free', className: 'bg-[#2b2f37]' },
+    { label: 'Free', className: 'border border-line bg-sunken' },
   ]
   return (
     <ul className="flex items-center gap-3.5">

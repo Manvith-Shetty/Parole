@@ -68,7 +68,7 @@ export function PolicyChecklist({ decision, className }: { decision: PolicyDecis
         </p>
         <span
           className={cx(
-            'rounded px-2 py-0.5 text-[11.5px] font-semibold tracking-wide',
+            'px-2 py-0.5 text-[11.5px] font-semibold tracking-wide',
             decision.approved ? 'bg-authority/15 text-authority' : 'bg-blocked/15 text-blocked',
           )}
         >

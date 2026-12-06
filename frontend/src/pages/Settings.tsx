@@ -37,7 +37,7 @@ export function Settings() {
 
       <div className="grid max-w-2xl gap-4">
         <Card>
-          <CardHead title="Wallet" />
+          <CardHead title="Wallet (sample)" />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-line bg-sunken p-4">
             <div>
               <p className="font-mono text-[13px] text-ink">{WALLET_ADDRESS}</p>

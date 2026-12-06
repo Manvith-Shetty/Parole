@@ -7,6 +7,7 @@ import { Label, Textarea, TextInput } from '../components/common/Field'
 import { PageHeader } from '../components/layout/PageHeader'
 import { config, etherscanUrl } from '../lib/config'
 import { trade, type TradePass, type TradeResult, type TradeStep } from '../lib/live/runner'
+import { liveOnly } from '../lib/demo'
 import { useParole } from '../lib/store'
 import { cx, shortHash } from '../lib/utils'
 
@@ -57,7 +58,7 @@ export function Trading() {
             body={
               live.active
                 ? 'The trading agent runs inside the agent runner. Start it and set VITE_RUNNER_URL.'
-                : 'Demo Mode is on, so nothing here talks to the agent runner. Turn Demo Mode off in the topbar to trade.'
+                : liveOnly('trades, quarantine and ledger checks')
             }
           />
         </Card>
@@ -256,7 +257,7 @@ function PassCard({ title, pass, steps }: { title: string; pass: TradePass; step
   } else if (pass.decision === 'hold') headline = 'Held'
 
   return (
-    <div className={cx('rounded-lg border bg-raised/40 p-4', tone === 'blocked' ? 'border-blocked/35' : tone === 'ok' ? 'border-authority/30' : 'border-line')}>
+    <div className={cx('rounded-lg border bg-sunken p-4', tone === 'blocked' ? 'border-blocked/35' : tone === 'ok' ? 'border-authority/30' : 'border-line')}>
       <p className="text-[12px] text-faint">{title}</p>
       <p className={cx('mt-1 text-[14px] font-semibold', tone === 'ok' ? 'text-authority' : tone === 'blocked' ? 'text-blocked' : 'text-ink')}>{headline}</p>
       <div className="mt-2 space-y-1.5 text-[12.5px] leading-5 text-ink-dim">

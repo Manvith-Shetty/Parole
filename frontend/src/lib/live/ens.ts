@@ -93,6 +93,7 @@ export const RECORD_KEYS = [
   'quarantineMaxPerCall',
   'quarantineSwapMaxPerCall',
   'signer',
+  'agent-context',
 ] as const
 
 export type RecordKey = (typeof RECORD_KEYS)[number]
@@ -110,6 +111,7 @@ export interface MandateRecords {
   quarantineMaxPerCall: bigint
   quarantineSwapMaxPerCall?: bigint
   signer?: string
+  agentContext?: string
   raw: Partial<Record<RecordKey, string>>
 }
 
@@ -301,6 +303,7 @@ function parseRecords(raw: Partial<Record<RecordKey, string>>, failed: Set<Recor
   const budget = int(raw.budget)
   if (budget === undefined) return failed.has('budget') ? 'Budget record unreadable' : 'Budget record missing or malformed'
   const signer = (raw.signer ?? '').trim()
+  const agentContext = (raw['agent-context'] ?? '').trim()
   return {
     budget,
     maxPerCall: int(raw.maxPerCall) ?? budget,
@@ -314,6 +317,7 @@ function parseRecords(raw: Partial<Record<RecordKey, string>>, failed: Set<Recor
     quarantineMaxPerCall: int(raw.quarantineMaxPerCall) ?? 0n,
     quarantineSwapMaxPerCall: int(raw.quarantineSwapMaxPerCall),
     signer: signer || undefined,
+    agentContext: agentContext || undefined,
     raw,
   }
 }

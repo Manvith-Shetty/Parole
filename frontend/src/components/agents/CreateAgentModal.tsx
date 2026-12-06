@@ -315,7 +315,7 @@ export function CreateAgentModal({
                           })
                         }
                         className={cx(
-                          'press rounded border px-2 py-1 font-mono text-[11.5px]',
+                          'press border px-2 py-1 font-mono text-[11.5px]',
                           on
                             ? 'border-authority/45 bg-authority/10 text-authority'
                             : 'border-line bg-raised text-muted hover:border-line-strong hover:text-ink',
@@ -447,14 +447,14 @@ function ParentConstraint({
         <p className="numeric text-[13px] text-muted">{money(authority)} authority</p>
       </div>
 
-      <div className="mt-3 flex h-4 w-full overflow-hidden rounded bg-[#191c22]">
+      <div className="mt-3 flex h-4 w-full overflow-hidden well p-px">
         <div className="bg-authority" style={{ width: pct(spent) }} title="Spent" />
         <div
           className="bg-delegated/55"
           style={{
             width: pct(delegated),
             backgroundImage:
-              'repeating-linear-gradient(115deg, rgba(122,107,255,0.95) 0 3px, rgba(122,107,255,0.42) 3px 6px)',
+              'repeating-linear-gradient(115deg, var(--color-delegated) 0 3px, color-mix(in oklab, var(--color-delegated) 45%, white) 3px 6px)',
           }}
           title="Already delegated"
         />

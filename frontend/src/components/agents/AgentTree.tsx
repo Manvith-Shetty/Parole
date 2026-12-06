@@ -87,7 +87,7 @@ export function AgentTree({
                   strokeLinecap="round"
                   strokeWidth={dead ? 1.2 : weight}
                   strokeDasharray={dead ? '3 4' : undefined}
-                  stroke={dead ? '#3a3f48' : active ? '#7a6bff' : '#4b41a8'}
+                  className={dead ? 'stroke-idle' : active ? 'stroke-delegated' : 'stroke-delegated/60'}
                   opacity={dead ? 0.7 : active ? 1 : 0.72}
                 />
               )
@@ -143,20 +143,19 @@ function TreeNode({
       onBlur={() => onHover(null)}
       onClick={() => onSelect(agent)}
       className={cx(
-        'press absolute flex flex-col justify-between rounded-lg border p-3 text-left',
+        'absolute flex flex-col justify-between p-3 text-left focus-visible:outline-offset-[-5px] active:translate-y-px',
         dead
-          ? 'border-line bg-[#0e0f12] opacity-70'
+          ? 'bg-surface opacity-70 shadow-[var(--shadow-raised)]'
           : selected
-            ? 'border-authority/70 bg-[#121917] shadow-[var(--shadow-glow-authority)]'
+            ? 'bg-accent-soft shadow-[var(--shadow-raised)] outline-2 outline-accent'
             : hovered
-              ? 'border-line-strong bg-raised shadow-[var(--shadow-floating)]'
-              : 'border-line bg-surface shadow-[var(--shadow-raised)]',
-        !dead && 'hover:-translate-y-0.5',
+              ? 'bg-raised shadow-[var(--shadow-floating)]'
+              : 'bg-surface shadow-[var(--shadow-raised)]',
       )}
       style={{ left: node.x + PAD_X, top: node.y + PAD_Y, width: NODE_W, height: NODE_H }}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="min-w-0 text-[13px] leading-[1.25] font-medium text-ink">
+        <span className="min-w-0 text-[13px] leading-[1.25] font-bold text-ink">
           <span
             aria-hidden
             className={cx(
@@ -167,7 +166,7 @@ function TreeNode({
           {agent.name}
         </span>
         {stats.childCount > 0 && (
-          <span className="numeric shrink-0 rounded bg-delegated/12 px-1 text-[10.5px] text-delegated">
+          <span className="numeric shrink-0 border border-delegated/45 bg-delegated-dim px-1 text-[10.5px] font-bold text-delegated">
             {stats.childCount}
           </span>
         )}
@@ -175,7 +174,7 @@ function TreeNode({
 
       <div>
         <div className="flex items-baseline justify-between gap-2">
-          <span className="numeric text-[17px] leading-none font-semibold text-ink">
+          <span className="numeric text-[17px] leading-none font-bold text-ink">
             {money(agent.authority)}
           </span>
           <span

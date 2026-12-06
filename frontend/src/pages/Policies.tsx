@@ -4,7 +4,7 @@ import type { Policy } from '../lib/types'
 import { money, resourceLabel } from '../lib/utils'
 import { PageHeader } from '../components/layout/PageHeader'
 import { Button } from '../components/common/Button'
-import { Card } from '../components/common/Card'
+import { Card, TitleBar } from '../components/common/Card'
 import { Pill, QuarantineBadge } from '../components/common/Badge'
 import { IconPlus } from '../components/layout/icons'
 import { useToast } from '../app/toast'
@@ -70,14 +70,18 @@ export function Policies() {
           const users = agents.filter((a) => a.policyId === policy.id)
           return (
             <Card key={policy.id} className="flex flex-col">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[14.5px] font-semibold text-ink">{policy.name}</h2>
-                <Pill tone={policy.active ? 'authority' : 'neutral'}>
-                  {policy.active ? 'Active' : 'Inactive'}
-                </Pill>
+              <div className="-mx-[13px] -mt-[13px]">
+                <TitleBar
+                  title={policy.name}
+                  action={
+                    <Pill tone={policy.active ? 'authority' : 'neutral'}>
+                      {policy.active ? 'Active' : 'Inactive'}
+                    </Pill>
+                  }
+                />
               </div>
 
-              <dl className="mt-4 space-y-2 border-t border-hairline pt-4">
+              <dl className="mt-4 space-y-2">
                 <Line label="Max transaction" value={money(policy.maxTransaction)} />
                 <Line label="Daily limit" value={money(policy.dailyLimit)} />
                 <Line label="Monthly limit" value={money(policy.monthlyLimit)} />
@@ -125,20 +129,23 @@ function LivePolicyCard({ policy }: { policy: Policy }) {
   const agent = useParole().index[policy.name]
   return (
     <Card className="flex flex-col">
-      <div className="flex items-start justify-between gap-3">
-        <Link
-          to={`/agents/${policy.name}`}
-          className="font-mono text-[14px] font-medium text-ink hover:text-authority active:opacity-70"
-        >
-          {policy.name}
-        </Link>
-        <span className="flex flex-wrap items-center justify-end gap-1.5">
-          {agent && <QuarantineBadge agent={agent} size="sm" />}
-          <Pill tone={policy.active ? 'authority' : 'neutral'}>{policy.active ? 'Active' : 'Inactive'}</Pill>
-        </span>
+      <div className="-mx-[13px] -mt-[13px]">
+        <TitleBar
+          title={
+            <Link to={`/agents/${policy.name}`} className="font-mono text-white underline-offset-2 hover:underline">
+              {policy.name}
+            </Link>
+          }
+          action={
+            <span className="flex flex-wrap items-center justify-end gap-1.5">
+              {agent && <QuarantineBadge agent={agent} size="sm" />}
+              <Pill tone={policy.active ? 'authority' : 'neutral'}>{policy.active ? 'Active' : 'Inactive'}</Pill>
+            </span>
+          }
+        />
       </div>
 
-      <dl className="mt-4 space-y-2 border-t border-hairline pt-4">
+      <dl className="mt-4 space-y-2">
         <Line label="budget" value={money(records.budget)} mono />
         <Line label="maxPerCall" value={money(records.maxPerCall)} mono />
         <Line label="ratePerMinute" value={money(records.ratePerMinute)} mono />

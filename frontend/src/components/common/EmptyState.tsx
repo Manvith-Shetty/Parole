@@ -15,11 +15,11 @@ export function EmptyState({
   return (
     <div
       className={cx(
-        'flex flex-col items-center justify-center rounded-lg border border-dashed border-line px-6 py-12 text-center',
+        'well flex flex-col items-center justify-center px-6 py-10 text-center',
         className,
       )}
     >
-      <p className="text-[14px] font-medium text-ink">{title}</p>
+      <p className="text-[14px] font-bold text-ink">{title}</p>
       <p className="mt-1.5 max-w-[38ch] text-[13px] leading-5 text-muted">{body}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>

@@ -146,14 +146,15 @@ export function CommandMenu({
 
   return (
     <div className="fixed inset-0 z-70 flex items-start justify-center p-4 pt-[12vh]">
-      <button type="button" aria-label="Close search" onClick={onClose} className="fixed inset-0 bg-[#040507]/80 backdrop-blur-[2px]" />
+      <button type="button" aria-label="Close search" onClick={onClose} className="fixed inset-0 bg-ink/25" />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search"
-        className="animate-enter relative w-full max-w-xl overflow-hidden rounded-xl border border-line bg-surface shadow-[var(--shadow-floating)]"
+        className="animate-enter relative w-full max-w-xl overflow-hidden bg-surface p-[3px] shadow-[var(--shadow-floating)]"
       >
-        <div className="flex items-center gap-3 border-b border-hairline px-4">
+        <div className="titlebar flex min-h-[26px] items-center px-2 py-0.5 text-[12px] font-bold text-white">Search</div>
+        <div className="well m-2 flex items-center gap-3 px-3">
           <IconSearch className="h-4 w-4 shrink-0 text-faint" />
           <input
             ref={inputRef}
@@ -163,12 +164,12 @@ export function CommandMenu({
               setCursor(0)
             }}
             placeholder="Search agents, transactions, policies..."
-            className="h-13 w-full bg-transparent text-[14px] text-ink placeholder:text-faint focus:outline-none"
+            className="h-9 w-full bg-transparent text-[13px] text-ink placeholder:text-faint focus:outline-none"
           />
-          <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[10.5px] text-faint">esc</kbd>
+          <kbd className="border border-line bg-surface px-1.5 py-0.5 font-mono text-[10.5px] text-muted">esc</kbd>
         </div>
 
-        <div className="max-h-[52vh] overflow-y-auto py-2">
+        <div className="well mx-2 mb-2 max-h-[52vh] overflow-y-auto py-1">
           {results.length === 0 && (
             <p className="px-4 py-8 text-center text-[13px] text-muted">
               Nothing matches “{query}”. Try an agent name or a transaction hash.
@@ -179,20 +180,20 @@ export function CommandMenu({
             return (
               <div key={entry.id}>
                 {header && (
-                  <p className="px-4 pt-3 pb-1 text-[11.5px] text-faint">{header}</p>
+                  <p className="px-3 pt-2 pb-1 text-[11.5px] font-bold text-muted">{header}</p>
                 )}
                 <button
                   type="button"
                   onMouseEnter={() => setCursor(i)}
                   onClick={entry.run}
                   className={cx(
-                    'press flex w-full items-center justify-between gap-4 px-4 py-2 text-left',
-                    i === cursor ? 'bg-raised' : '',
+                    'group flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left focus-visible:outline-offset-[-2px] active:bg-accent/90',
+                    i === cursor ? 'bg-accent text-white' : 'text-ink',
                   )}
                 >
-                  <span className="truncate text-[13px] text-ink">{entry.label}</span>
+                  <span className="truncate text-[13px]">{entry.label}</span>
                   {entry.detail && (
-                    <span className="shrink-0 truncate text-[12px] text-muted">{entry.detail}</span>
+                    <span className={cx('shrink-0 truncate text-[12px]', i === cursor ? 'text-white/85' : 'text-muted')}>{entry.detail}</span>
                   )}
                 </button>
               </div>

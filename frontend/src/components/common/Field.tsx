@@ -3,7 +3,7 @@ import { cx } from '../../lib/utils'
 import { config } from '../../lib/config'
 
 const CONTROL =
-  'w-full rounded-md border border-line bg-sunken px-3 text-[13px] text-ink placeholder:text-faint hover:border-line-strong focus:border-authority/60 focus:shadow-[0_0_0_3px_rgb(53_224_174/0.14)] focus:outline-none'
+  'well w-full px-2.5 text-[13px] text-ink placeholder:text-faint focus:outline focus:outline-1 focus:outline-dotted focus:outline-ink focus:-outline-offset-4'
 
 export function Label({
   children,
@@ -25,7 +25,7 @@ export function Label({
 }
 
 export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(CONTROL, 'h-9.5', className)} {...rest} />
+  return <input className={cx(CONTROL, 'h-8', className)} {...rest} />
 }
 
 function sanitizeDecimal(raw: string, decimals: number): string {
@@ -69,7 +69,7 @@ export function DecimalInput({
       inputMode="decimal"
       value={shown}
       onChange={(e) => onValueChange(accept(e.target.value))}
-      className={cx(CONTROL, 'numeric h-9.5', className)}
+      className={cx(CONTROL, 'numeric h-8', className)}
       {...rest}
     />
   )
@@ -94,8 +94,8 @@ export function MoneyInput({
   return (
     <div
       className={cx(
-        'flex h-11 items-center rounded-md border bg-sunken focus-within:border-authority/60 focus-within:shadow-[0_0_0_3px_rgb(53_224_174/0.14)]',
-        invalid ? 'border-blocked/60' : 'border-line hover:border-line-strong',
+        'well flex h-10 items-center focus-within:outline focus-within:outline-1 focus-within:outline-dotted focus-within:outline-ink focus-within:-outline-offset-4',
+        invalid && 'outline outline-2 outline-blocked',
       )}
     >
       <span className="numeric pl-3 text-[15px] text-faint">$</span>
@@ -119,15 +119,15 @@ export function Select({
 }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className="relative">
-      <select className={cx(CONTROL, 'h-9.5 appearance-none pr-8', className)} {...rest}>
+      <select className={cx(CONTROL, 'h-8 appearance-none pr-8', className)} {...rest}>
         {children}
       </select>
       <svg
         viewBox="0 0 12 12"
-        className="pointer-events-none absolute top-1/2 right-3 h-3 w-3 -translate-y-1/2 text-faint"
+        className="pointer-events-none absolute top-[3px] right-[3px] h-[calc(100%-6px)] w-[18px] bg-surface p-[5px] text-ink shadow-[var(--shadow-raised)]"
         aria-hidden
       >
-        <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M2 4h8L6 8.5z" fill="currentColor" />
       </svg>
     </div>
   )
@@ -136,7 +136,7 @@ export function Select({
 export function Textarea(rest: InputHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
-      className={cx(CONTROL, 'min-h-[72px] resize-none py-2.5 leading-5')}
+      className={cx(CONTROL, 'min-h-[72px] resize-none py-2 leading-5')}
       {...(rest as object)}
     />
   )
@@ -158,11 +158,11 @@ export function Checkbox({
   return (
     <label
       className={cx(
-        'press flex cursor-pointer items-start gap-3 rounded-md border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-authority',
+        'flex cursor-pointer items-start gap-3 border p-3 has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-dotted has-[:focus-visible]:outline-ink active:bg-hairline/40',
         disabled && 'cursor-not-allowed opacity-45',
         checked
-          ? 'border-authority/40 bg-authority/[0.06]'
-          : 'border-line bg-sunken hover:border-line-strong',
+          ? 'border-line bg-sunken hover:bg-raised'
+          : 'border-hairline bg-sunken hover:border-line hover:bg-raised',
       )}
     >
       <input
@@ -175,8 +175,7 @@ export function Checkbox({
       <span
         aria-hidden
         className={cx(
-          'mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border',
-          checked ? 'border-authority bg-authority text-[#04120d]' : 'border-line-strong',
+          'well mt-px flex h-[15px] w-[15px] shrink-0 items-center justify-center text-ink',
         )}
       >
         {checked && (
@@ -207,21 +206,20 @@ export function Radio({
   return (
     <label
       className={cx(
-        'press flex cursor-pointer items-start gap-3 rounded-md border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-authority',
+        'flex cursor-pointer items-start gap-3 border p-3 has-[:focus-visible]:outline-1 has-[:focus-visible]:outline-dotted has-[:focus-visible]:outline-ink active:bg-hairline/40',
         checked
-          ? 'border-authority/40 bg-authority/[0.06]'
-          : 'border-line bg-sunken hover:border-line-strong',
+          ? 'border-line bg-sunken hover:bg-raised'
+          : 'border-hairline bg-sunken hover:border-line hover:bg-raised',
       )}
     >
       <input type="radio" checked={checked} onChange={onChange} className="sr-only" />
       <span
         aria-hidden
         className={cx(
-          'mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-          checked ? 'border-authority' : 'border-line-strong',
+          'mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-strong bg-sunken shadow-[inset_1px_1px_0_#9a98a3]',
         )}
       >
-        {checked && <span className="h-2 w-2 rounded-full bg-authority" />}
+        {checked && <span className="h-1.5 w-1.5 rounded-full bg-ink" />}
       </span>
       <span className="min-w-0">
         <span className="block text-[13px] text-ink">{label}</span>

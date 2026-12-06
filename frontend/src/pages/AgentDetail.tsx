@@ -77,15 +77,15 @@ export function AgentDetail() {
     <>
       <Link
         to="/agents"
-        className="press mb-4 inline-flex items-center gap-1.5 text-[12.5px] text-faint hover:text-ink"
+        className="bevel-btn mb-3 inline-flex min-h-[26px] items-center gap-1.5 px-3 text-[12px]"
       >
         <IconArrowLeft className="h-3.5 w-3.5" />
         Agents
       </Link>
 
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <header className="window mb-6 flex flex-wrap items-start justify-between gap-4 px-4 py-3">
         <div className="min-w-0">
-          <h1 className="text-[26px] leading-tight font-semibold text-ink">{agent.name}</h1>
+          <h1 className="text-[20px] leading-tight font-bold text-ink">{agent.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <StatusBadge status={status} />
             <QuarantineBadge agent={agent} />
@@ -126,7 +126,7 @@ export function AgentDetail() {
         </p>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <Card>
           <p className="text-[12.5px] text-muted">Authority</p>
           <p className="numeric mt-1.5 text-[44px] leading-none font-semibold text-ink">
@@ -269,7 +269,7 @@ function SpendingTab({ agentId }: { agentId: string }) {
   const month = spentSince(events, agentId, startOfDay(new Date()) - 29 * 86_400_000)
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
       <Card>
         <CardHead title="Spending" />
         <p className="numeric mt-1 text-[26px] leading-none font-semibold text-ink">{money(month)}</p>
@@ -306,7 +306,7 @@ function PermissionsTab({ agentId }: { agentId: string }) {
   const limits = agent.permissions.find((p) => p.allowed)?.limits
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <Card>
         <CardHead title="Resource access" />
         <ul className="mt-3 divide-y divide-hairline">
@@ -342,7 +342,32 @@ function PermissionsTab({ agentId }: { agentId: string }) {
           ))}
         </dl>
       </Card>
+
+      {agent.agentContext && <AgentContextCard agent={agent} live={false} />}
     </div>
+  )
+}
+
+function AgentContextCard({ agent, live }: { agent: Agent; live: boolean }) {
+  const record = agent.agentContext
+  if (!record) return null
+  const hint = live
+    ? `ENS text record on ${record.ensName}'s resolver, read live from ${config.ensNetworkLabel}.`
+    : `Sample data. This is the text DeployQuarantine writes to the ENS name ${record.ensName} on Sepolia. It describes that name, not this sample agent, and nothing is read from chain here.`
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHead title="Agent records" hint={hint} />
+      <div className="mt-3 border-t border-hairline pt-3">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium text-muted">ENSIP-26</span>
+          <span className="font-mono text-[12.5px] text-ink-dim">agent-context</span>
+        </div>
+        <p className="mt-2 max-w-[80ch] text-[13px] leading-6 break-words text-ink">
+          {record.value ?? <span className="text-faint">No value read from this name's resolver</span>}
+        </p>
+      </div>
+    </Card>
   )
 }
 
@@ -372,7 +397,7 @@ function LivePermissions({ agent }: { agent: Agent }) {
   ]
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <Card>
         <CardHead title="Mandate records" hint="ENS text records on this agent's resolver, read live." />
         <TraitPills agent={agent} className="mt-3" />
@@ -429,6 +454,8 @@ function LivePermissions({ agent }: { agent: Agent }) {
           ))}
         </ol>
       </Card>
+
+      <AgentContextCard agent={agent} live />
     </div>
   )
 }
@@ -464,14 +491,14 @@ function ChildrenTab({ agentId }: { agentId: string }) {
             </Button>
           }
         />
-        <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-[#191c22]">
+        <div className="mt-4 flex h-3 w-full overflow-hidden well p-px">
           <div className="bg-authority" style={{ width: `${ratio(agent.spent, agent.authority) * 100}%` }} />
           <div
             className="bg-delegated/55"
             style={{
               width: `${Math.min(1 - ratio(agent.spent, agent.authority), ratio(stats.delegated, agent.authority)) * 100}%`,
               backgroundImage:
-                'repeating-linear-gradient(115deg, rgba(122,107,255,0.95) 0 3px, rgba(122,107,255,0.42) 3px 6px)',
+                'repeating-linear-gradient(115deg, var(--color-delegated) 0 3px, color-mix(in oklab, var(--color-delegated) 45%, white) 3px 6px)',
             }}
           />
         </div>
@@ -524,7 +551,7 @@ function ChildrenTab({ agentId }: { agentId: string }) {
               </thead>
               <tbody>
                 {children.map((child) => (
-                  <tr key={child.id} className="border-b border-hairline last:border-0 hover:bg-white/[0.02]">
+                  <tr key={child.id} className="border-b border-hairline last:border-0 hover:bg-accent-soft">
                     <td className="py-2.5 pr-4">
                       <Link to={`/agents/${child.id}`} className="text-[13px] text-ink hover:text-authority active:opacity-70">
                         {child.name}

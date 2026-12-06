@@ -5,8 +5,9 @@ import type { Service } from '../lib/types'
 import { cx, money, startOfDay, timeAgo } from '../lib/utils'
 import { config, roundAsset } from '../lib/config'
 import { PageHeader } from '../components/layout/PageHeader'
-import { Card } from '../components/common/Card'
+import { Card, TitleBar } from '../components/common/Card'
 import { Button } from '../components/common/Button'
+import { Pill } from '../components/common/Badge'
 import { EmptyState } from '../components/common/EmptyState'
 import { useToast } from '../app/toast'
 import { RunningResources } from '../components/services/RunningResources'
@@ -81,21 +82,25 @@ function ServiceCard({ service }: { service: Service }) {
 
   return (
     <Card className="flex flex-col">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-[14.5px] font-semibold text-ink">{service.name}</h3>
-          <p className="mt-0.5 font-mono text-[12px] text-faint">{listing.model}</p>
-        </div>
-        <span
-          className={cx(
-            'flex shrink-0 items-center gap-1.5 text-[12px]',
-            service.connected ? 'text-authority' : 'text-warn',
-          )}
-        >
-          <span className={cx('h-1.5 w-1.5 rounded-full', service.connected ? 'bg-authority' : 'bg-warn')} />
-          {service.connected ? 'Available' : 'Unreachable'}
-        </span>
+      <div className="-mx-[13px] -mt-[13px]">
+        <TitleBar
+          title={service.name}
+          action={
+            <span
+              className={cx(
+                'inline-flex h-5 items-center gap-1.5 border px-1.5 text-[11px] font-bold',
+                service.connected
+                  ? 'border-authority/45 bg-authority-dim text-authority'
+                  : 'border-warn/45 bg-warn-dim text-warn',
+              )}
+            >
+              <span className={cx('h-1.5 w-1.5 rounded-full', service.connected ? 'bg-authority' : 'bg-warn')} />
+              {service.connected ? 'Available' : 'Unreachable'}
+            </span>
+          }
+        />
       </div>
+      <p className="mt-3 font-mono text-[12px] text-faint">{listing.model}</p>
 
       {listing.description && <p className="copy mt-2 text-[13px] text-ink-dim">{listing.description}</p>}
 
@@ -109,13 +114,13 @@ function ServiceCard({ service }: { service: Service }) {
 
       <ul className="mt-3 flex flex-wrap gap-1.5">
         {['x402', listing.asset, listing.network].map((tag) => (
-          <li key={tag} className="rounded border border-line px-1.5 py-px text-[11px] text-muted">
+          <li key={tag} className="border border-line px-1.5 py-px text-[11px] text-muted">
             {tag}
           </li>
         ))}
         {listing.registeredVia === 'hcs' && (
           <li
-            className="rounded border border-authority/30 px-1.5 py-px text-[11px] text-authority"
+            className="border border-authority/30 px-1.5 py-px text-[11px] text-authority"
             title={listing.announcedAt ? `Announced ${timeAgo(listing.announcedAt)}` : undefined}
           >
             Registered on HCS
@@ -148,7 +153,7 @@ function ServiceCard({ service }: { service: Service }) {
               <li key={name}>
                 <Link
                   to={`/agents/${name}`}
-                  className="press inline-block rounded bg-raised px-1.5 py-0.5 font-mono text-[11.5px] text-ink-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-authority/60"
+                  className="press inline-block bg-raised px-1.5 py-0.5 font-mono text-[11.5px] text-ink-dim hover:text-ink focus-visible:outline-2 focus-visible:outline-authority/60"
                 >
                   {name}
                 </Link>
@@ -214,11 +219,13 @@ function DemoServices() {
           const users = new Set(payments.map((e) => e.agentId))
           return (
             <Card key={service.id} className="flex flex-col">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[14.5px] font-semibold text-ink">{service.name}</h2>
-                <span className="text-[12px] text-faint">{service.category}</span>
+              <div className="-mx-[13px] -mt-[13px]">
+                <TitleBar
+                  title={service.name}
+                  action={<Pill>{service.category}</Pill>}
+                />
               </div>
-              <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-hairline pt-4">
+              <dl className="mt-4 grid grid-cols-2 gap-3">
                 <div>
                   <dt className="text-[11.5px] text-faint">Agents using service</dt>
                   <dd className="numeric mt-1 text-[19px] font-semibold text-ink">{users.size}</dd>

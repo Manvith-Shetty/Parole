@@ -131,6 +131,20 @@ function permissions(
   }))
 }
 
+export const SAMPLE_AGENT_CONTEXT: Record<string, string> = {
+  root: "Parole mandate root, owned by the operator's wallet. It is the top of the tree: every payment and swap by agent.root and sub.agent.root is also checked against its limits. budget covers x402 payments in USDC on Hedera. swapBudget covers Uniswap trades between USDC and WETH on Sepolia. The watcher can set quarantined, which shrinks those limits.",
+  'agent.root':
+    'Parole agent under root, with the fixer ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on Sepolia through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against root. The watcher can set quarantined, which shrinks those limits.',
+  'sub.agent.root':
+    'Parole sub-agent under agent.root, with the trader ParoleAccount. It may pay for services over x402 in USDC on Hedera and may trade USDC and WETH on Sepolia through Uniswap. allowedServices, budget and swapBudget set what it may spend, and every spend is also checked against agent.root and root. The watcher can set quarantined, which shrinks those limits.',
+}
+
+const SAMPLE_ENS_NAME: Record<string, string> = {
+  root: 'root',
+  compute: 'agent.root',
+  gpu: 'sub.agent.root',
+}
+
 interface Seed {
   id: string
   name: string
@@ -274,6 +288,9 @@ function buildAgents(): Agent[] {
       }),
       policyId: seed.policyId,
       account: seed.account,
+      agentContext: SAMPLE_ENS_NAME[seed.id]
+        ? { ensName: SAMPLE_ENS_NAME[seed.id], value: SAMPLE_AGENT_CONTEXT[SAMPLE_ENS_NAME[seed.id]] }
+        : undefined,
     })
   }
 
