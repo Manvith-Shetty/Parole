@@ -102,6 +102,10 @@ fn lock(runner: &Runner) -> MutexGuard<'_, State> {
     runner.pilot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub(crate) fn holds(runner: &Runner, name: &str) -> bool {
+    lock(runner).current.as_ref().is_some_and(|i| i.quarantined.iter().any(|n| n == name))
+}
+
 fn update(runner: &Runner, id: &str, f: impl FnOnce(&mut Incident)) {
     let mut st = lock(runner);
     if let Some(incident) = st.current.as_mut().filter(|i| i.id == id) {
@@ -523,7 +527,7 @@ async fn diagnose(
 }
 
 async fn quarantine(runner: &Arc<Runner>, id: &str, stage: &str, name: &str, reason: Option<&str>, because: &str) -> bool {
-    match taint::write(runner, name, reason, because).await {
+    match taint::write_in_incident(runner, name, reason, because).await {
         Ok(written) => {
             update(runner, id, |i| {
                 i.quarantined.retain(|n| n != name);

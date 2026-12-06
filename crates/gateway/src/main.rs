@@ -199,7 +199,7 @@ async fn main() -> Result<()> {
         admin = admin
             .route("/v1/mandate/seed", post(routes::mandate_seed))
             .route("/v1/mandate/revoke", post(routes::mandate_revoke))
-            .route("/v1/mandate/quarantine", post(routes::mandate_quarantine));
+            .route("/v1/mandate/quarantine", get(routes::mandate_quarantine_read).post(routes::mandate_quarantine));
     }
     app = app.merge(admin.route_layer(axum::middleware::from_fn_with_state(state.clone(), routes::admin_only)));
 

@@ -595,6 +595,27 @@ pub struct QuarantineMandateRequest {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct QuarantineQuery {
+    pub name: String,
+}
+
+pub async fn mandate_quarantine_read(
+    State(state): State<AppState>,
+    Query(query): Query<QuarantineQuery>,
+) -> Response {
+    let Some(mock) = &state.mandate_mock else {
+        return error(
+            StatusCode::NOT_FOUND,
+            "mandate demo endpoints require MANDATE_MODE=mock",
+        );
+    };
+    match mandate::MandateResolver::resolve(mock.as_ref(), &query.name).await {
+        Ok(node) => Json(serde_json::json!({ "name": query.name, "quarantined": node.quarantined })).into_response(),
+        Err(_) => error(StatusCode::NOT_FOUND, "no such name in the demo tree"),
+    }
+}
+
 pub async fn mandate_quarantine(
     State(state): State<AppState>,
     Json(body): Json<QuarantineMandateRequest>,
