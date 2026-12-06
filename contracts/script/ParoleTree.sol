@@ -96,7 +96,7 @@ abstract contract ParoleTree {
 
     function _net() internal view returns (Net memory n) {
         n.permit2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
-        n.apiProxy = 0x0000000085E102724e78eCd2F45DC9cA239Affad;
+        n.apiProxy = 0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9;
         if (block.chainid == 1) {
             n.registryFactory = 0x6B9BCAAd92b05ED24D3e01950048B73E8633053F;
             n.resolverFactory = 0x77510ba162dfeA3d8989E3f0928a691B345730D2;

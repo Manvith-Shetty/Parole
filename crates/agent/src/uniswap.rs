@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 pub const DEFAULT_BASE: &str = "https://trade-api.gateway.uniswap.org/v1";
 pub const SEPOLIA: u64 = 11_155_111;
-pub const APPROVAL_PROXY: &str = "0x0000000085E102724e78eCd2F45DC9cA239Affad";
+pub const APPROVAL_PROXY: &str = "0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9";
 pub const AGENT_INFO_HEADER: &str = "x-agent-info";
 
 #[derive(Debug, Clone)]
