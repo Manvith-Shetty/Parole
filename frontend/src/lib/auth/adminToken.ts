@@ -1,8 +1,10 @@
+import { profile } from '../config'
+
 export type TokenKind = 'runner' | 'gateway'
 
 const KEY: Record<TokenKind, string> = {
-  runner: 'leash.token.runner',
-  gateway: 'leash.token.gateway',
+  runner: `leash.token.${profile}.runner`,
+  gateway: `leash.token.${profile}.gateway`,
 }
 
 type Prompter = (kind: TokenKind, retry: boolean) => Promise<string | null>

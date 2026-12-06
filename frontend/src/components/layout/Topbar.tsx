@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../../app/toast'
-import { config, etherscanUrl, NETWORK_LABEL } from '../../lib/config'
+import { config, etherscanUrl, NETWORK_LABEL, profile, switchNetwork } from '../../lib/config'
 import { explain } from '../../lib/live/wallet'
 import { useLeash } from '../../lib/store'
 import { cx } from '../../lib/utils'
@@ -78,15 +78,41 @@ export function Topbar({
 
         {live.active ? (
           <>
-            <div className="hidden h-8 items-center gap-2 rounded-md border border-line bg-raised px-2.5 text-[12px] text-ink-dim shadow-[var(--shadow-raised)] sm:inline-flex">
-              <span
-                className={cx(
-                  'h-1.5 w-1.5 rounded-full',
-                  live.errors.ens || live.errors.hcs ? 'bg-warn' : 'animate-pulse-dot bg-authority',
-                )}
-              />
-              {config.hederaNetworkName} · {config.ensNetworkLabel}
-            </div>
+            <Dropdown
+              label={
+                <>
+                  <span
+                    className={cx(
+                      'h-1.5 w-1.5 rounded-full',
+                      live.errors.ens || live.errors.hcs ? 'bg-warn' : 'animate-pulse-dot bg-authority',
+                    )}
+                  />
+                  <span className={cx('font-medium', profile === 'mainnet' ? 'text-warn' : 'text-ink')}>
+                    {profile === 'mainnet' ? 'Mainnet' : 'Testnet'}
+                  </span>
+                  <span className="hidden text-muted lg:inline">
+                    {config.hederaNetworkName} · {config.ensNetworkLabel}
+                  </span>
+                  <Chevron />
+                </>
+              }
+              className="hidden sm:inline-flex"
+              items={[
+                {
+                  label: 'Testnet (Hedera testnet · Sepolia)',
+                  active: profile === 'testnet',
+                  onSelect: () => profile !== 'testnet' && switchNetwork('testnet'),
+                },
+                {
+                  label: 'Mainnet (real money)',
+                  active: profile === 'mainnet',
+                  onSelect: () => {
+                    if (profile === 'mainnet') return
+                    if (window.confirm('Switch to mainnet? Payments and trades there spend real USDC and ETH.')) switchNetwork('mainnet')
+                  },
+                },
+              ]}
+            />
             <WalletButton />
           </>
         ) : (

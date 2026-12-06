@@ -1,8 +1,64 @@
 const env: Record<string, unknown> = import.meta.env ?? {}
 
-function read(key: string, fallback: string): string {
+export type NetworkProfile = 'testnet' | 'mainnet'
+
+const PROFILE_KEY = 'leash.network'
+
+const NETWORK_KEYS = new Set([
+  'VITE_ENS_CHAIN_ID',
+  'VITE_ENS_CHAIN_NAME',
+  'VITE_ENS_NETWORK_LABEL',
+  'VITE_ETH_EXPLORER_URL',
+  'VITE_ENS_RPC_URL',
+  'VITE_ENS_RPC_FALLBACKS',
+  'VITE_ENS_FROM_BLOCK',
+  'VITE_ENS_TOP_REGISTRY',
+  'VITE_ENS_REGISTRAR',
+  'VITE_HEDERA_NETWORK',
+  'VITE_HEDERA_NETWORK_NAME',
+  'VITE_HEDERA_MIRROR_URL',
+  'VITE_FACILITATOR_URL',
+  'VITE_HCS_TOPIC_ID',
+  'VITE_HEDERA_PAYER_ACCOUNT',
+  'VITE_ASSET_TOKEN_ID',
+  'VITE_GATEWAY_URL',
+  'VITE_RUNNER_URL',
+  'VITE_SHOP_URL',
+])
+
+function plain(key: string): string | undefined {
   const value = env[key]
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
+const defaultProfile: NetworkProfile =
+  (plain('VITE_NETWORK') ?? plain('VITE_HEDERA_NETWORK') ?? 'testnet') === 'mainnet' ? 'mainnet' : 'testnet'
+
+function storedProfile(): NetworkProfile | undefined {
+  try {
+    const value = typeof window === 'undefined' ? null : window.localStorage.getItem(PROFILE_KEY)
+    return value === 'mainnet' || value === 'testnet' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export const profile: NetworkProfile = storedProfile() ?? defaultProfile
+
+export function switchNetwork(next: NetworkProfile): void {
+  try {
+    window.localStorage.setItem(PROFILE_KEY, next)
+  } catch {
+    return
+  }
+  window.location.reload()
+}
+
+function read(key: string, fallback: string): string {
+  const scoped = plain(`VITE_${profile.toUpperCase()}_${key.slice('VITE_'.length)}`)
+  if (scoped) return scoped
+  if (NETWORK_KEYS.has(key) && profile !== defaultProfile) return fallback
+  return plain(key) ?? fallback
 }
 
 function list(key: string, fallback: string): string[] {
@@ -76,7 +132,7 @@ const HEDERA_PRESETS: Record<HederaNetwork, HederaPreset> = {
   },
 }
 
-const ensChainId = Number(read('VITE_ENS_CHAIN_ID', '11155111'))
+const ensChainId = Number(read('VITE_ENS_CHAIN_ID', profile === 'mainnet' ? '1' : '11155111'))
 const ensPreset: EnsPreset = ENS_PRESETS[ensChainId] ?? {
   name: `Chain ${ensChainId}`,
   label: `Chain ${ensChainId}`,
@@ -86,7 +142,7 @@ const ensPreset: EnsPreset = ENS_PRESETS[ensChainId] ?? {
 }
 const ensChainName = read('VITE_ENS_CHAIN_NAME', ensPreset.name)
 
-const hederaNetwork: HederaNetwork = read('VITE_HEDERA_NETWORK', 'testnet') === 'mainnet' ? 'mainnet' : 'testnet'
+const hederaNetwork: HederaNetwork = read('VITE_HEDERA_NETWORK', profile) === 'mainnet' ? 'mainnet' : 'testnet'
 const hederaPreset = HEDERA_PRESETS[hederaNetwork]
 
 const topRegistry = read('VITE_ENS_TOP_REGISTRY', '')
@@ -122,7 +178,7 @@ export const config = {
   assetTokenId: read('VITE_ASSET_TOKEN_ID', hederaPreset.tokenId),
 
   gatewayEnabled: read('VITE_GATEWAY_ENABLED', 'true') !== 'false',
-  gatewayUrl: read('VITE_GATEWAY_URL', '/api').replace(/\/$/, ''),
+  gatewayUrl: read('VITE_GATEWAY_URL', profile === 'mainnet' ? '/api-mainnet' : '/api').replace(/\/$/, ''),
 
   pollMs: Number(read('VITE_POLL_MS', '15000')),
 
@@ -140,7 +196,7 @@ export const config = {
   diagnosisEstimate: Number(read('VITE_AUTOPILOT_DIAGNOSIS_ESTIMATE', '1000')),
 
   runnerEnabled: read('VITE_RUNNER_ENABLED', 'true') !== 'false',
-  runnerUrl: read('VITE_RUNNER_URL', '/runner').replace(/\/$/, ''),
+  runnerUrl: read('VITE_RUNNER_URL', profile === 'mainnet' ? '/runner-mainnet' : '/runner').replace(/\/$/, ''),
 }
 
 export const NETWORK_LABEL = {
