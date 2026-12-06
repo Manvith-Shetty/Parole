@@ -67,11 +67,13 @@ export function Pill({
 
 export function QuarantineBadge({ agent, size = 'md' }: { agent: Agent; size?: 'sm' | 'md' }) {
   const mandate = agent.mandate
-  if (!mandate?.quarantined) return null
-  const inherited = mandate.quarantinedBy && mandate.quarantinedBy !== agent.id
+  const reason = mandate ? mandate.quarantined : agent.parole?.reason
+  if (!reason) return null
+  const by = mandate ? mandate.quarantinedBy : agent.parole?.by
+  const inherited = by && by !== agent.id
   return (
     <span
-      title={`${inherited ? `${mandate.quarantinedBy} is quarantined` : 'Quarantined'}: ${mandate.quarantined}`}
+      title={`${inherited ? `${by} is quarantined` : 'Quarantined'}: ${reason}`}
       className={cx(
         'inline-flex items-center gap-1.5 border border-warn/45 bg-warn-dim font-bold text-warn',
         size === 'sm' ? 'h-5 px-2 text-[11.5px]' : 'h-6 px-2.5 text-[12px]',

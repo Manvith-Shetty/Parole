@@ -114,11 +114,12 @@ function LiveSettings() {
   const { push } = useToast()
   const [connecting, setConnecting] = useState(false)
   const payer = live.snapshot?.payer
+  const payerAccount = config.payerAccount || payer?.id
   const sources: Array<{ key: keyof typeof live.errors; label: string; detail: string }> = [
     { key: 'ens', label: 'ENS tree', detail: `${config.ensNetworkLabel} RPC ${config.ensRpcUrl ? new URL(config.ensRpcUrl).host : 'not set'}` },
     { key: 'hcs', label: 'HCS receipts and refusals', detail: `Mirror node ${new URL(config.mirrorUrl).host}` },
     { key: 'gateway', label: 'Gateway', detail: 'Manifest and in-memory records via /api — optional' },
-    { key: 'payer', label: 'Shared wallet balance', detail: 'Mirror node account lookup' },
+    { key: 'payer', label: 'Treasury balance', detail: 'Mirror node account lookup' },
   ]
 
   return (
@@ -128,9 +129,9 @@ function LiveSettings() {
         <AiProviders />
 
         <Card>
-          <CardHead title="Shared agent wallet" hint="Every demo agent pays from this one Hedera account. The ENS name is what the gateway checks and what spend is attributed to." />
+          <CardHead title="Treasury" hint="The runner's Hedera wallet. With agent accounts on (the default) it funds each agent's own account under a USDC allowance; with them off, every agent pays from it." />
           <dl className="mt-3 divide-y divide-hairline">
-            <Fact label="Account" value={config.payerAccount} href={hashscanUrl('account', config.payerAccount)} />
+            <Fact label="Account" value={payerAccount || '—'} href={payerAccount ? hashscanUrl('account', payerAccount) : undefined} />
             <Fact
               label={treeAsset.symbol}
               value={payer ? (payer.token ? money(payer.token) : payer.associated || payer.autoAssociates ? 'None yet' : `Not associated with ${treeAsset.id}`) : '—'}

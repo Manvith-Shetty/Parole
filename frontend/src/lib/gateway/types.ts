@@ -106,12 +106,36 @@ export interface ComputeEvent {
 export interface QuarantineMessage {
   kind: string
   agent: string
-  quarantined: boolean
-  reason: string | null
-  because?: string
-  mode?: 'ens' | 'mock' | (string & {})
-  proof?: string
-  at?: string
+  quarantined?: unknown
+  reason?: unknown
+  because?: unknown
+  mode?: unknown
+  proof?: unknown
+  at?: unknown
+  release_at?: unknown
+  release_schedule?: unknown
+  release_id?: unknown
+}
+
+export interface ReleaseMessage {
+  kind: string
+  agent: string
+  reason?: unknown
+  release_id?: unknown
+  scheduled_at?: unknown
+  release_at?: unknown
+}
+
+export interface AllowanceMessage {
+  kind: string
+  agent: string
+  account?: unknown
+  treasury?: unknown
+  token?: unknown
+  allowance?: unknown
+  because?: unknown
+  tx?: unknown
+  at?: unknown
 }
 
 export interface Refusal {

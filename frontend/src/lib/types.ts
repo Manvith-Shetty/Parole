@@ -47,6 +47,34 @@ export interface Agent {
   mandate?: LiveMandate
 
   agentContext?: AgentContextRecord
+
+  parole?: ParoleDate
+
+  hedera?: AgentHederaAccount
+}
+
+export interface AgentHederaAccount {
+  accountId?: string
+  evmAddress?: string
+  treasury?: string
+  usdcBalance?: number
+  allowance?: number
+  normalAllowance?: number
+  quarantineAllowance?: number
+  status?: string
+  error?: string
+  allowanceTx?: string
+  allowanceBecause?: string
+  quarantined?: boolean
+  hashscan?: string
+}
+
+export interface ParoleDate {
+  reason: string
+  releaseAt: string
+  scheduleId?: string
+  releaseId?: string
+  by?: string
 }
 
 export interface AgentContextRecord {
@@ -91,6 +119,8 @@ export type ActivityKind =
   | 'compute.stopped'
   | 'agent.quarantined'
   | 'agent.cleared'
+  | 'agent.released'
+  | 'allowance.set'
 
 export type Network = 'hedera-testnet' | 'hedera-mainnet' | 'ethereum'
 
@@ -125,6 +155,9 @@ export interface ActivityEvent {
   category?: string
   resource?: string
   proofLabel?: string
+  scheduleId?: string
+  hederaAccount?: string
+  treasury?: string
 }
 
 export interface Policy {

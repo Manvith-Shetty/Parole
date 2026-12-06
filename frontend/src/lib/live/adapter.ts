@@ -1,17 +1,20 @@
 import { config, etherscanUrl, hashscanUrl, liveHederaNetwork, NETWORK_LABEL, roundAsset } from '../config'
-import type { Receipt, Refusal, ServiceManifest, SpentReport } from '../gateway/types'
+import type { QuarantineMessage, Receipt, Refusal, ServiceManifest, SpentReport } from '../gateway/types'
 import type {
   ActivityEvent,
   Agent,
+  AgentHederaAccount,
   AgentStatus,
   Network,
+  ParoleDate,
   Policy,
   ResourceKind,
   Service,
 } from '../types'
 import { RESOURCES as RESOURCE_LIST } from '../utils'
 import type { EnsNode, EnsSnapshot } from './ens'
-import { HBAR_DECIMALS, type PayerAccount, type TopicEntry } from './hedera'
+import { accountId, baseUnits, hederaTx, type AgentAccountEntry } from './agentAccounts'
+import { HBAR_DECIMALS, type PayerAccount, type TokenAllowance, type TopicEntry } from './hedera'
 import type { ProviderEntry, RunnerInfo } from './runner'
 
 export type SourceKey = 'ens' | 'hcs' | 'gateway' | 'payer'
@@ -28,6 +31,10 @@ export interface LiveSnapshot {
   manifest?: ServiceManifest
   payer?: PayerAccount
   providers?: ProviderEntry[]
+  agentAccounts?: AgentAccountEntry[]
+  agentAccountsMode?: 'on' | 'off'
+  treasury?: string
+  treasuryAllowances?: TokenAllowance[]
   errors: Partial<Record<SourceKey, string>>
   fetchedAt: number
 }
@@ -114,6 +121,22 @@ const VIOLATION_LABEL: Record<string, string> = {
   service_not_permitted: 'Service not permitted by policy',
   asset_not_permitted: 'Asset not permitted by policy',
   unresolvable: 'Agent is not registered in the tree',
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined
+}
+
+function scheduleIdOf(value: unknown): string | undefined {
+  const id = text(value)
+  return id && /^\d+\.\d+\.\d+$/.test(id) ? id : undefined
+}
+
+function isoTime(value: unknown): string | undefined {
+  const raw = text(value)
+  if (!raw) return undefined
+  const ms = Date.parse(raw)
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString()
 }
 
 export function adapt(snapshot: LiveSnapshot): LiveModel {
@@ -216,22 +239,94 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     })
   }
 
+  const scheduleByRelease = new Map<string, string>()
+  for (const entry of snapshot.topic) {
+    if (entry.kind !== 'quarantine') continue
+    const releaseId = text(entry.body.release_id)
+    const schedule = scheduleIdOf(entry.body.release_schedule)
+    if (releaseId && schedule) scheduleByRelease.set(releaseId, schedule)
+  }
+
+  for (const entry of snapshot.topic) {
+    if (entry.kind !== 'release') continue
+    const r = entry.body
+    const releaseId = text(r.release_id)
+    events.push({
+      id: `rlse_${entry.sequence}`,
+      kind: 'agent.released',
+      agentId: r.agent,
+      reason: text(r.reason),
+      timestamp: entry.consensusAt,
+      scheduleId: releaseId ? scheduleByRelease.get(releaseId) : undefined,
+      network: liveHederaNetwork,
+      source: 'hcs',
+      hcsSequence: entry.sequence,
+    })
+  }
+
+  type AllowanceSeen = { sequence: number; amount?: number; because?: string; account?: string; treasury?: string; tx?: string }
+  const allowanceSeen = new Map<string, { latest?: AllowanceSeen; normal?: AllowanceSeen; quarantined?: AllowanceSeen }>()
+  for (const entry of snapshot.topic) {
+    if (entry.kind !== 'allowance') continue
+    const a = entry.body
+    const token = text(a.token)
+    const inTreeAsset = !token || token === TREE_ASSET.id
+    const amount = baseUnits(a.allowance, inTreeAsset ? TREE_ASSET.decimals : 0)
+    const because = text(a.because)
+    const tx = hederaTx(a.tx)
+    const account = accountId(a.account)
+    const treasury = accountId(a.treasury)
+    events.push({
+      id: `alwn_${entry.sequence}`,
+      kind: 'allowance.set',
+      agentId: a.agent,
+      amount,
+      assetSymbol: inTreeAsset ? undefined : token,
+      counted: false,
+      reason: because,
+      timestamp: isoTime(a.at) ?? entry.consensusAt,
+      txId: tx,
+      explorerUrl: tx ? hashscanUrl('transaction', tx) : undefined,
+      explorerLabel: tx ? 'HashScan' : undefined,
+      network: liveHederaNetwork,
+      hederaAccount: account,
+      treasury,
+      source: 'hcs',
+      hcsSequence: entry.sequence,
+    })
+    if (!inTreeAsset) continue
+    const seen: AllowanceSeen = { sequence: entry.sequence, amount, because, account, treasury, tx }
+    const slot = allowanceSeen.get(a.agent) ?? {}
+    const newer = (prior?: AllowanceSeen) => !prior || prior.sequence < seen.sequence
+    if (newer(slot.latest)) slot.latest = seen
+    if (because === 'quarantined') {
+      if (newer(slot.quarantined)) slot.quarantined = seen
+    } else if (amount !== undefined && newer(slot.normal)) {
+      slot.normal = seen
+    }
+    allowanceSeen.set(a.agent, slot)
+  }
+
   for (const entry of snapshot.topic) {
     if (entry.kind !== 'quarantine') continue
     const q = entry.body
-    const onChain = q.mode === 'ens' && typeof q.proof === 'string' && /^0x[0-9a-fA-F]{64}$/.test(q.proof)
-    const why = q.reason ? `${q.reason}${q.because ? ` (${q.because})` : ''}` : q.because
+    const reason = text(q.reason)
+    const because = text(q.because)
+    const proof = text(q.proof)
+    const txProof = q.mode === 'ens' && proof && /^0x[0-9a-fA-F]{64}$/.test(proof) ? proof : undefined
+    const why = reason ? `${reason}${because ? ` (${because})` : ''}` : because
     events.push({
       id: `qrnt_${entry.sequence}`,
-      kind: q.quarantined ? 'agent.quarantined' : 'agent.cleared',
+      kind: q.quarantined === true ? 'agent.quarantined' : 'agent.cleared',
       agentId: q.agent,
-      reason: why || undefined,
-      timestamp: q.at || entry.consensusAt,
-      txId: onChain ? q.proof : undefined,
-      explorerUrl: onChain ? etherscanUrl('tx', q.proof!) : undefined,
-      explorerLabel: onChain ? config.ensNetworkLabel : undefined,
-      proofLabel: onChain ? undefined : q.proof,
-      network: onChain ? 'ethereum' : liveHederaNetwork,
+      reason: why,
+      timestamp: isoTime(q.at) ?? entry.consensusAt,
+      txId: txProof,
+      explorerUrl: txProof ? etherscanUrl('tx', txProof) : undefined,
+      explorerLabel: txProof ? config.ensNetworkLabel : undefined,
+      proofLabel: txProof ? undefined : proof,
+      scheduleId: scheduleIdOf(q.release_schedule),
+      network: txProof ? 'ethereum' : liveHederaNetwork,
       source: 'hcs',
       hcsSequence: entry.sequence,
     })
@@ -333,6 +428,56 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
     return undefined
   }
 
+  const latestQuarantine = new Map<string, { sequence: number; body: QuarantineMessage }>()
+  for (const entry of snapshot.topic) {
+    if (entry.kind !== 'quarantine') continue
+    const seen = latestQuarantine.get(entry.body.agent)
+    if (!seen || entry.sequence > seen.sequence) latestQuarantine.set(entry.body.agent, entry)
+  }
+  const paroleOf = (quarantine?: { reason: string; by: string }): ParoleDate | undefined => {
+    if (!quarantine) return undefined
+    const q = latestQuarantine.get(quarantine.by)?.body
+    const releaseAt = isoTime(q?.release_at)
+    if (!q || q.quarantined !== true || !releaseAt) return undefined
+    if (text(q.reason)?.trim() !== quarantine.reason.trim()) return undefined
+    return {
+      reason: quarantine.reason,
+      releaseAt,
+      scheduleId: scheduleIdOf(q.release_schedule),
+      releaseId: text(q.release_id),
+      by: quarantine.by,
+    }
+  }
+
+  const runnerAccounts = new Map((snapshot.agentAccounts ?? []).map((a) => [a.agent, a]))
+  const ledgerAllowance = (spender?: string): number | undefined =>
+    spender
+      ? snapshot.treasuryAllowances?.find((a) => a.spender === spender && a.tokenId === TREE_ASSET.id)?.amount
+      : undefined
+  const hederaOf = (node: EnsNode, quarantined: boolean): AgentHederaAccount | undefined => {
+    if (snapshot.agentAccountsMode === 'off') return undefined
+    const fromRunner = runnerAccounts.get(node.name)
+    const seen = allowanceSeen.get(node.name)
+    if (!fromRunner && !seen) return undefined
+    const account = fromRunner?.accountId ?? seen?.latest?.account
+    const current = ledgerAllowance(account) ?? fromRunner?.allowance ?? seen?.latest?.amount
+    return {
+      accountId: account,
+      evmAddress: fromRunner?.evmAddress,
+      treasury: fromRunner?.treasury ?? snapshot.treasury ?? seen?.latest?.treasury,
+      usdcBalance: fromRunner?.usdcBalance,
+      allowance: current,
+      normalAllowance: fromRunner?.normalAllowance ?? (quarantined ? seen?.normal?.amount : current),
+      quarantineAllowance: fromRunner?.quarantineAllowance ?? (quarantined ? current : seen?.quarantined?.amount),
+      status: fromRunner?.status,
+      error: fromRunner?.error,
+      allowanceTx: seen?.latest?.tx,
+      allowanceBecause: seen?.latest?.because,
+      quarantined,
+      hashscan: fromRunner?.hashscan,
+    }
+  }
+
   const agents: Agent[] = nodes.map((node) => {
     const records = node.records
     const budget = records?.budget ?? node.mintBudget ?? 0n
@@ -362,6 +507,8 @@ export function adapt(snapshot: LiveSnapshot): LiveModel {
       policyId: `ens:${node.name}`,
       account: node.owner ?? '',
       agentContext: { ensName: node.name, value: records?.agentContext },
+      parole: paroleOf(quarantine),
+      hedera: hederaOf(node, runnerAccounts.get(node.name)?.quarantined ?? quarantine?.by === node.name),
       mandate: {
         name: node.name,
         label: node.label,

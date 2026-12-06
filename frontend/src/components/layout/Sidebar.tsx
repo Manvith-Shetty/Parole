@@ -101,7 +101,7 @@ function LiveFooter() {
         <SourceLine label={`ENS · ${config.ensChainName}`} ok={!live.errors.ens} detail={live.errors.ens} />
       </div>
       <div>
-        <p className="text-[11.5px] text-muted">Shared agent wallet</p>
+        <p className="text-[11.5px] text-muted">Treasury</p>
         {payer ? (
           <>
             <a

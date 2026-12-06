@@ -6,7 +6,7 @@ const SOURCE_LABEL = {
   ens: `ENS tree (${config.ensNetworkLabel})`,
   hcs: 'HCS topic (Hedera mirror node)',
   gateway: 'Gateway',
-  payer: 'Shared wallet balance',
+  payer: 'Treasury balance',
 } as const
 
 export function LiveNotice() {

@@ -60,7 +60,7 @@ export function Activity() {
       if (outcome === 'blocked' && event.kind !== 'payment.blocked') return false
       if (since && new Date(event.timestamp).getTime() < since) return false
       if (query) {
-        const haystack = `${describe(event, index)} ${event.agentId} ${event.targetAgentId ?? ''} ${event.service ?? ''} ${event.txId ?? ''} ${event.reason ?? ''}`
+        const haystack = `${describe(event, index)} ${event.agentId} ${event.targetAgentId ?? ''} ${event.service ?? ''} ${event.txId ?? ''} ${event.reason ?? ''} ${event.scheduleId ?? ''}`
         if (!haystack.toLowerCase().includes(query.toLowerCase())) return false
       }
       return true
@@ -69,7 +69,7 @@ export function Activity() {
 
   function exportCsv() {
     const rows = [
-      ['timestamp', 'event', 'agent', 'amount', 'service', 'status', 'reason', 'transaction'],
+      ['timestamp', 'event', 'agent', 'amount', 'service', 'status', 'reason', 'transaction', 'schedule'],
       ...filtered.map((event) => [
         formatDateTime(event.timestamp),
         KIND_LABEL[event.kind],
@@ -79,6 +79,7 @@ export function Activity() {
         event.kind === 'payment.blocked' ? 'denied' : event.kind === 'payment.approved' ? 'settled' : '',
         event.reason ?? '',
         event.txId ?? '',
+        event.scheduleId ?? '',
       ]),
     ]
     const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')

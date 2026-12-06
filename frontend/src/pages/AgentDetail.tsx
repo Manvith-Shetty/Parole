@@ -17,6 +17,7 @@ import {
   formatDate,
   money,
   percent,
+  cx,
   ratio,
   RESOURCES,
   startOfDay,
@@ -33,6 +34,8 @@ import { SpendingChart } from '../components/spending/SpendingChart'
 import { ActivityFeed } from '../components/activity/ActivityFeed'
 import { IconArrowLeft, IconPlus } from '../components/layout/icons'
 import { QuarantineToggle, RevokeOrRestore } from '../components/agents/AgentActions'
+import { ParoleDateCard } from '../components/agents/ParoleDateCard'
+import { HederaAccountCard } from '../components/agents/HederaAccountCard'
 import { config, etherscanUrl } from '../lib/config'
 
 type Tab = 'overview' | 'spending' | 'permissions' | 'children' | 'activity'
@@ -124,6 +127,13 @@ export function AgentDetail() {
             : ''}
           .
         </p>
+      )}
+
+      {(agent.parole || agent.hedera) && (
+        <div className={cx('mb-6 grid items-stretch gap-4', agent.parole && agent.hedera && 'lg:grid-cols-2')}>
+          <ParoleDateCard agent={agent} />
+          <HederaAccountCard agent={agent} />
+        </div>
       )}
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">

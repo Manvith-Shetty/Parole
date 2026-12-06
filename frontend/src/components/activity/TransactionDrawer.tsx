@@ -1,13 +1,22 @@
 import { Link } from 'react-router-dom'
 import { useParole } from '../../lib/store'
 import { statsFor } from '../../lib/selectors'
-import type { ActivityEvent } from '../../lib/types'
-import { hashscanUrl, NETWORK_LABEL } from '../../lib/config'
+import type { ActivityEvent, ActivityKind } from '../../lib/types'
+import { hashscanUrl, liveHederaNetwork, NETWORK_LABEL } from '../../lib/config'
 import { amountIn, cx, formatDateTime, money, shortHash } from '../../lib/utils'
 import { Drawer, Row } from '../common/Drawer'
 import { LimitBar } from '../common/Meter'
-import { eventAmount, KIND_LABEL } from './eventMeta'
+import { allowanceBecause, eventAmount, KIND_LABEL } from './eventMeta'
 import { IconExternal } from '../layout/icons'
+
+const HEADLINE: Partial<Record<ActivityKind, string>> = {
+  'agent.quarantined': '! QUARANTINED',
+  'agent.cleared': '✓ QUARANTINE CLEARED',
+  'agent.released': '◷ RELEASE FIRED ON HEDERA',
+  'agent.revoked': '✕ REVOKED',
+  'compute.stopped': '■ CONTAINER REMOVED',
+  'allowance.set': '◇ HTS ALLOWANCE SET ON HEDERA',
+}
 
 export function TransactionDrawer({
   event,
@@ -32,6 +41,11 @@ export function TransactionDrawer({
   const explorer = event.explorerUrl ?? hashscanUrl('transaction', event.txId ?? '', eventNetwork)
   const networkLabel = NETWORK_LABEL[eventNetwork]
   const neutral = event.kind === 'agent.created' || event.kind === 'authority.delegated' || event.kind === 'agent.renewed'
+  const released = event.kind === 'agent.released' || event.kind === 'allowance.set'
+  const allowance = event.kind === 'allowance.set'
+  const headline =
+    HEADLINE[event.kind] ??
+    (blocked ? '✕ BLOCKED' : neutral ? '✓ CONFIRMED ON-CHAIN' : '✓ APPROVED')
 
   return (
     <Drawer open onClose={onClose} title={KIND_LABEL[event.kind]}>
@@ -42,23 +56,18 @@ export function TransactionDrawer({
             ? 'border-blocked/35 bg-blocked/[0.06]'
             : warned
               ? 'border-warn/35 bg-warn/[0.06]'
-              : 'border-authority/30 bg-authority/[0.05]',
+              : released
+                ? 'border-delegated/30 bg-delegated/[0.05]'
+                : 'border-authority/30 bg-authority/[0.05]',
         )}
       >
-        <p className={cx('text-[12.5px] font-medium', blocked ? 'text-blocked' : warned ? 'text-warn' : 'text-authority')}>
-          {warned
-            ? '! QUARANTINED'
-            : event.kind === 'agent.cleared'
-              ? '✓ QUARANTINE CLEARED'
-              : blocked
-            ? event.kind === 'agent.revoked'
-              ? '✕ REVOKED'
-              : '✕ BLOCKED'
-            : event.kind === 'compute.stopped'
-              ? '■ CONTAINER REMOVED'
-              : neutral
-                ? '✓ CONFIRMED ON-CHAIN'
-                : '✓ APPROVED'}
+        <p
+          className={cx(
+            'text-[12.5px] font-medium',
+            blocked ? 'text-blocked' : warned ? 'text-warn' : released ? 'text-delegated' : 'text-authority',
+          )}
+        >
+          {headline}
         </p>
         {event.amount != null && (
           <p
@@ -75,8 +84,19 @@ export function TransactionDrawer({
             Settled in {event.assetSymbol}, so it isn't counted toward the tree's spend.
           </p>
         )}
-        {event.reason && (
-          <p className="mt-3 text-[13px] leading-5 text-ink-dim">{event.reason}.</p>
+        {event.kind === 'agent.released' ? (
+          <p className="mt-3 text-[13px] leading-5 text-ink-dim">
+            Hedera ran the scheduled release at the parole date. The runner clears the quarantine unless the agent still
+            holds untrusted text.
+          </p>
+        ) : allowance ? (
+          <p className="mt-3 text-[13px] leading-5 text-ink-dim">
+            The most this agent's own Hedera account can pull from the treasury
+            {event.reason ? ` (${allowanceBecause(event.reason)})` : ''}. Hedera enforces it on the ledger, so the agent key
+            cannot take more even if the runner's own checks were bypassed.
+          </p>
+        ) : (
+          event.reason && <p className="mt-3 text-[13px] leading-5 text-ink-dim">{event.reason}.</p>
         )}
         {event.blockedBy && (
           <div className="mt-3 flex items-baseline justify-between border-t border-blocked/20 pt-3">
@@ -168,6 +188,30 @@ export function TransactionDrawer({
             <span className="numeric text-authority">{money(stats.available)}</span>
           </Row>
         )}
+        {allowance && event.hederaAccount && (
+          <Row label="Agent account">
+            <a
+              href={hashscanUrl('account', event.hederaAccount, eventNetwork)}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[12.5px] underline-offset-4 hover:underline active:opacity-70"
+            >
+              {event.hederaAccount}
+            </a>
+          </Row>
+        )}
+        {allowance && event.treasury && (
+          <Row label="Treasury">
+            <a
+              href={hashscanUrl('account', event.treasury, eventNetwork)}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[12.5px] underline-offset-4 hover:underline active:opacity-70"
+            >
+              {event.treasury}
+            </a>
+          </Row>
+        )}
         {event.payer && (
           <Row label="Paid from">
             <a
@@ -177,6 +221,23 @@ export function TransactionDrawer({
               className="font-mono text-[12.5px] underline-offset-4 hover:underline active:opacity-70"
             >
               {event.payer}
+            </a>
+          </Row>
+        )}
+        {event.kind === 'agent.released' && event.reason && (
+          <Row label="Quarantined for">
+            <span className="font-mono text-[12.5px]">{event.reason}</span>
+          </Row>
+        )}
+        {event.scheduleId && (
+          <Row label="Hedera schedule">
+            <a
+              href={hashscanUrl('schedule', event.scheduleId, event.source ? liveHederaNetwork : network)}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[12.5px] underline-offset-4 hover:underline active:opacity-70"
+            >
+              {event.scheduleId}
             </a>
           </Row>
         )}

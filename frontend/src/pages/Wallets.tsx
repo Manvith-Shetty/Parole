@@ -26,6 +26,10 @@ import {
 import type { EnsNode } from '../lib/live/ens'
 import { connect, currentAccount, explain, hasInjectedWallet } from '../lib/live/wallet'
 import { liveOnly } from '../lib/demo'
+import { accountsMode, accountsNetwork, accountsToken, parseAgentAccounts } from '../lib/live/agentAccounts'
+import { readAccount } from '../lib/live/hedera'
+import { AgentAccounts, type AccountRow } from '../components/wallets/AgentAccounts'
+import { SAMPLE_TREASURY } from '../data/mockData'
 import { useParole } from '../lib/store'
 import { shortHash } from '../lib/utils'
 
@@ -41,7 +45,7 @@ interface Status {
 }
 
 export function Wallets() {
-  const { live } = useParole()
+  const { live, agents, network } = useParole()
   const { push } = useToast()
   const [account, setAccount] = useState<Address | undefined>()
   const [runner, setRunner] = useState<RunnerWallets | null>(null)
@@ -50,6 +54,7 @@ export function Wallets() {
   const [status, setStatus] = useState<Status>({ watcherOk: {} })
   const [busy, setBusy] = useState<string | null>(null)
   const [topic, setTopic] = useState<string | null>(null)
+  const [treasuryUsdc, setTreasuryUsdc] = useState<number | undefined>()
 
   const nodes: EnsNode[] = (live.snapshot?.ens?.nodes ?? []).filter((n) => n.status === 'active')
 
@@ -92,18 +97,73 @@ export function Wallets() {
     }
   }, [runner?.watcher, runner?.trader, runner?.trader_account, nodeKey])
 
+  const treasuryId = runner?.hedera.account_id ?? undefined
+  useEffect(() => {
+    if (!treasuryId) return
+    let stop = false
+    void readAccount(treasuryId)
+      .then((a) => {
+        if (!stop) setTreasuryUsdc(a.token)
+      })
+      .catch(() => undefined)
+    return () => {
+      stop = true
+    }
+  }, [treasuryId, runner])
+
   if (!reachable) {
+    const sampleRows: AccountRow[] = agents
+      .filter((a) => a.hedera)
+      .map((a) => ({ agent: a.id, ...a.hedera, quarantined: Boolean(a.parole?.reason) }))
     return (
       <>
         <PageHeader title="Wallets" />
-        <Card>
-          <EmptyState
-            title={live.active ? 'The agent runner is off' : 'Wallets only show live'}
-            body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : liveOnly('the wallets Parole created')}
-          />
-        </Card>
+        <div className="space-y-6">
+          {!live.active && sampleRows.length > 0 && (
+            <AgentAccounts
+              treasury={{ ...SAMPLE_TREASURY, status: 'ready' }}
+              rows={sampleRows}
+              network={network}
+              hint={`Sample data. Each agent pays from its own Hedera account with its own key and pulls ${config.assetSymbol} from the treasury only up to its allowance. Quarantine shrinks the allowance on the ledger.`}
+            />
+          )}
+          <Card>
+            <EmptyState
+              title={live.active ? 'The agent runner is off' : 'Live wallets need a runner'}
+              body={live.active ? 'Start the agent runner and set VITE_RUNNER_URL.' : liveOnly('the wallets Parole created')}
+            />
+          </Card>
+        </div>
       </>
     )
+  }
+
+  const allowances = live.snapshot?.treasuryAllowances ?? []
+  const ledgerAllowance = (spender?: string) =>
+    spender ? allowances.find((a) => a.spender === spender && a.tokenId === config.assetTokenId)?.amount : undefined
+  const accountsOff = runner ? accountsMode(runner) === 'off' : false
+  const runnerNetwork = runner ? (accountsNetwork(runner) ?? config.hederaNetwork) : config.hederaNetwork
+  const runnerToken = runner ? accountsToken(runner) : undefined
+  const ownQuarantine = (name?: string) => Boolean(name && live.nodes[name]?.records?.quarantined)
+  const reported = runner && !accountsOff ? parseAgentAccounts(runner) : []
+  const accountRows: AccountRow[] = reported.map((a) => {
+    const agent = agents.find((g) => g.id === a.agent)
+    return {
+      ...a,
+      allowance: ledgerAllowance(a.accountId) ?? a.allowance,
+      normalAllowance: a.normalAllowance ?? agent?.hedera?.normalAllowance,
+      quarantined: a.quarantined ?? agent?.hedera?.quarantined ?? ownQuarantine(a.agent),
+    }
+  })
+  for (const a of accountsOff ? [] : allowances) {
+    if (a.tokenId !== config.assetTokenId || accountRows.some((r) => r.accountId === a.spender)) continue
+    const agent = agents.find((g) => g.hedera?.accountId === a.spender)
+    accountRows.push({
+      agent: agent?.id,
+      accountId: a.spender,
+      allowance: a.amount,
+      quarantined: agent?.hedera?.quarantined ?? ownQuarantine(agent?.id),
+    })
   }
 
   async function act(label: string, run: () => Promise<string | void>) {
@@ -254,7 +314,13 @@ export function Wallets() {
             hint="Fund each one from any Hedera wallet (HashPack, an exchange). Send a few HBAR to the address first; Parole activates the account and opens it to USDC by itself, then send USDC."
           />
           <div className="mt-4 divide-y divide-hairline">
-            {runner && <HederaRow title="Agents' wallet (runner)" what="Pays for AI calls, servers and repairs in USDC, and records quarantines." wallet={runner.hedera} />}
+            {runner && (
+              <HederaRow
+                title="Treasury (runner)"
+                what={`Holds the ${config.assetSymbol} and records quarantines. Each agent pays from its own account below and pulls from here up to its allowance; with PAROLE_AGENT_ACCOUNTS=off this wallet pays for every agent.`}
+                wallet={runner.hedera}
+              />
+            )}
             {gateway ? (
               <HederaRow title="Gateway wallet" what="Pays the tiny fee for each receipt and refusal on the public log." wallet={gateway.hedera} />
             ) : (
@@ -262,6 +328,30 @@ export function Wallets() {
             )}
           </div>
         </Card>
+
+        {runner && (
+          <AgentAccounts
+            treasury={{
+              accountId: runner.hedera.account_id ?? undefined,
+              evmAddress: runner.hedera.evm_address,
+              usdcBalance: treasuryUsdc,
+              status: runner.hedera.status,
+            }}
+            rows={accountRows}
+            network={runnerNetwork}
+            warning={
+              runnerToken && runnerToken !== config.assetTokenId
+                ? `The runner funds agents in ${runnerToken}, but this page reads ${config.assetSymbol} as ${config.assetTokenId}, so ledger allowances are not shown and the figures come from the runner.`
+                : undefined
+            }
+            hint={`Each agent pays from its own account with its own key. The treasury grants it a ${config.assetSymbol} allowance (the budget left on its name); quarantine shrinks it on Hedera. Allowances are read from the mirror node when it answers.`}
+            empty={
+              accountsOff
+                ? 'PAROLE_AGENT_ACCOUNTS is off on the runner, so the treasury pays for every agent from the shared wallet.'
+                : "The runner didn't report any agent accounts and the treasury has granted no allowances yet."
+            }
+          />
+        )}
 
         {gateway && runner && (
           <Card>

@@ -228,7 +228,9 @@ function Tooltip({
     ['Expires', node.agent.expiresAt ? formatDate(node.agent.expiresAt) : 'Never'],
     ...(node.agent.mandate?.quarantined
       ? [['Quarantined', node.agent.mandate.quarantinedBy ?? node.agent.name] as [string, string]]
-      : []),
+      : !node.agent.mandate && node.agent.parole
+        ? [['Quarantined', node.agent.parole.by ?? node.agent.name] as [string, string]]
+        : []),
     ...(node.agent.mandate?.locked ? [['Records', 'Locked forever'] as [string, string]] : []),
     ...(node.agent.mandate?.transferable ? [['Token', 'Transferable'] as [string, string]] : []),
   ]

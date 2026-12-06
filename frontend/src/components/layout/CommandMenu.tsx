@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useParole } from '../../lib/store'
-import { amountIn, cx, money, shortHash, timeAgo } from '../../lib/utils'
-import { KIND_LABEL } from '../activity/eventMeta'
+import { cx, money, shortHash, timeAgo } from '../../lib/utils'
+import { eventAmount, KIND_LABEL } from '../activity/eventMeta'
 import { IconSearch } from './icons'
 
 interface Entry {
@@ -96,7 +96,7 @@ export function CommandMenu({
         id: `tx-${event.id}`,
         group: 'Transactions',
         label: shortHash(event.txId!, 10, 6),
-        detail: `${agent?.name ?? event.agentId} · ${event.amount ? amountIn(event.amount, event.assetSymbol) : KIND_LABEL[event.kind]} · ${timeAgo(event.timestamp)}`,
+        detail: `${agent?.name ?? event.agentId} · ${event.amount ? eventAmount(event) : KIND_LABEL[event.kind]} · ${timeAgo(event.timestamp)}`,
         run: go(`/activity?event=${event.id}`),
       })
     }

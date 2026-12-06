@@ -234,7 +234,7 @@ export function RunAgentModal({
         hint={
           extending
             ? 'More time is a new payment, so Parole checks the agent\'s policy again before anything is paid.'
-            : 'The agent finds a provider, gets quotes, and asks Parole whether it may pay. Only an approved payment settles over x402 on Hedera, from the shared agent wallet.'
+            : 'The agent finds a provider, gets quotes, and asks Parole whether it may pay. Only an approved payment settles over x402 on Hedera, from the agent\'s own Hedera account (or the treasury when agent accounts are off).'
         }
         onClose={running ? () => undefined : onClose}
       />
@@ -478,8 +478,9 @@ export function RunAgentModal({
                   <p className="copy text-[12.5px] text-muted">
                     The provider asked for{' '}
                     <span className="numeric text-ink">{req.amount ? fmt(Number(req.amount)) : ''}</span>{' '}
-                    {config.assetSymbol} over x402 ({req.scheme}, {req.network}). The agent signed a transfer from the
-                    shared wallet and Blocky402 settled it on Hedera{req.feePayer ? ', paying the network fee' : ''}.
+                    {config.assetSymbol} over x402 ({req.scheme}, {req.network}). The agent signed a transfer from{' '}
+                    {(run.paying?.payer ?? run.settled?.payer) ? <span className="font-mono text-ink">{run.paying?.payer ?? run.settled?.payer}</span> : 'the paying Hedera account'}{' '}
+                    and Blocky402 settled it on Hedera{req.feePayer ? ', paying the network fee' : ''}.
                   </p>
                 )}
                 {run.serviceFailed && (

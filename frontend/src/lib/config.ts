@@ -120,7 +120,7 @@ const HEDERA_PRESETS: Record<HederaNetwork, HederaPreset> = {
     facilitator: 'https://api.testnet.blocky402.com',
     tokenId: '0.0.429274',
     topic: '0.0.10494264',
-    payer: '0.0.10499031',
+    payer: '',
   },
   mainnet: {
     name: 'Hedera Mainnet',
@@ -218,7 +218,7 @@ export function roundAsset(value: number, decimals: number = config.assetDecimal
 }
 
 export function hashscanUrl(
-  kind: 'transaction' | 'topic' | 'account' | 'token',
+  kind: 'transaction' | 'topic' | 'account' | 'token' | 'schedule',
   id: string,
   network: string = config.hederaNetwork,
 ): string {

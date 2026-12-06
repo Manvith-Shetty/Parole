@@ -81,6 +81,35 @@ export function formatDateTime(iso: string): string {
   return `${dateFmt.format(new Date(iso))} · ${timeFmt.format(new Date(iso))}`
 }
 
+const utcFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+export function formatUtc(iso: string): string {
+  return `${utcFmt.format(new Date(iso))} UTC`
+}
+
+export function timeFromNow(iso: string, now: number = Date.now()): string {
+  const seconds = (new Date(iso).getTime() - now) / 1000
+  if (seconds <= 0) return 'passed'
+  if (seconds < 60) return 'in under a minute'
+  const minutes = Math.ceil(seconds / 60)
+  if (minutes < 60) return `in ${minutes} min`
+  if (minutes < 1440) {
+    const hours = Math.floor(minutes / 60)
+    const rest = minutes % 60
+    return rest ? `in ${hours} hr ${rest} min` : `in ${hours} hr`
+  }
+  const days = Math.floor(minutes / 1440)
+  return `in ${days} day${days === 1 ? '' : 's'}`
+}
+
 export function timeAgo(iso: string): string {
   const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
   if (seconds < 45) return 'just now'

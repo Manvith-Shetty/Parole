@@ -4,7 +4,9 @@ import { getManifest, getReceipts, getRefusals, getSpent } from '../gateway/api'
 import type { Receipt, Refusal, ServiceManifest, SpentReport } from '../gateway/types'
 import type { LiveSnapshot, SourceKey } from './adapter'
 import { loadTree } from './ens'
-import { readAccount, readTopic } from './hedera'
+import { accountsMode, parseAgentAccounts, treasuryOf, type AgentAccountEntry } from './agentAccounts'
+import { getRunnerWallets } from './agentWallets'
+import { readAccount, readTokenAllowances, readTopic, type TokenAllowance } from './hedera'
 import { getProviders, getRunner, type ProviderEntry, type RunnerInfo } from './runner'
 
 function message(error: unknown): string {
@@ -35,11 +37,16 @@ async function readGateway(): Promise<GatewayRound> {
 interface RunnerRound {
   providers: ProviderEntry[]
   info?: RunnerInfo
+  wallets?: unknown
 }
 
 async function readRunner(): Promise<RunnerRound> {
-  const [providers, info] = await Promise.all([getProviders(), getRunner().catch(() => undefined)])
-  return { providers, info }
+  const [providers, info, wallets] = await Promise.all([
+    getProviders(),
+    getRunner().catch(() => undefined),
+    getRunnerWallets().catch(() => undefined),
+  ])
+  return { providers, info, wallets }
 }
 
 export interface RefreshOptions {
@@ -73,9 +80,17 @@ export function useLiveData(enabled: boolean) {
     ])
     let providers: ProviderEntry[] | undefined = prev?.providers
     let runnerInfo: RunnerInfo | undefined = prev?.runner
+    let agentAccounts: AgentAccountEntry[] | undefined = prev?.agentAccounts
+    let agentAccountsMode: 'on' | 'off' | undefined = prev?.agentAccountsMode
+    let treasury: string | undefined = prev?.treasury
     if (listed.status === 'fulfilled' && listed.value) {
       providers = listed.value.providers
       runnerInfo = listed.value.info ?? runnerInfo
+      if (listed.value.wallets) {
+        agentAccounts = parseAgentAccounts(listed.value.wallets)
+        treasury = treasuryOf(listed.value.wallets) ?? treasury
+      }
+      agentAccountsMode = (listed.value.wallets ? accountsMode(listed.value.wallets) : undefined) ?? runnerInfo?.agent_accounts ?? agentAccountsMode
       r.failures = 0
       r.retryAt = 0
     } else if (listed.status === 'rejected') {
@@ -103,10 +118,13 @@ export function useLiveData(enabled: boolean) {
     const topicId = config.hcsTopicId || manifestValue?.receipts_topic || runnerInfo?.topic || undefined
     const payerAccount = config.payerAccount || runnerInfo?.payer || undefined
 
-    const [topic, payer] = await Promise.allSettled([
+    const [topic, payer, allowances] = await Promise.allSettled([
       topicId ? readTopic(topicId) : Promise.resolve([]),
       payerAccount ? readAccount(payerAccount) : Promise.reject(new Error('No payer account configured')),
+      treasury ? readTokenAllowances(treasury) : Promise.resolve(undefined),
     ])
+    const treasuryAllowances: TokenAllowance[] | undefined =
+      allowances.status === 'fulfilled' ? allowances.value : prev?.treasuryAllowances
     if (topic.status === 'rejected') errors.hcs = message(topic.reason)
     if (payer.status === 'rejected') errors.payer = message(payer.reason)
 
@@ -122,6 +140,10 @@ export function useLiveData(enabled: boolean) {
       payer: payer.status === 'fulfilled' ? payer.value : prev?.payer,
       providers,
       runner: runnerInfo,
+      agentAccounts,
+      agentAccountsMode,
+      treasury,
+      treasuryAllowances,
       errors,
       fetchedAt: Date.now(),
     }

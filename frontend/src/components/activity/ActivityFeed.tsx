@@ -1,6 +1,8 @@
 import { useParole } from '../../lib/store'
 import type { ActivityEvent } from '../../lib/types'
+import { hashscanUrl, liveHederaNetwork } from '../../lib/config'
 import { cx, shortHash, timeAgo, formatTime } from '../../lib/utils'
+import { IconExternal } from '../layout/icons'
 import { describe, eventAmount, KIND_LABEL, KIND_TONE } from './eventMeta'
 import { EmptyState } from '../common/EmptyState'
 
@@ -13,7 +15,7 @@ export function ActivityFeed({
   onSelect: (event: ActivityEvent) => void
   emptyBody?: string
 }) {
-  const { index } = useParole()
+  const { index, network } = useParole()
 
   if (events.length === 0) {
     return <EmptyState title="No activity yet" body={emptyBody} />
@@ -42,7 +44,7 @@ export function ActivityFeed({
                 {event.reason && event.kind === 'payment.blocked' && (
                   <p className="mt-1 text-[12.5px] text-faint">{event.reason}</p>
                 )}
-                {event.txId && (
+                {event.txId && event.kind !== 'allowance.set' && (
                   <p className="mt-1 font-mono text-[11.5px] text-faint">
                     {shortHash(event.txId, 10, 6)}
                   </p>
@@ -50,7 +52,7 @@ export function ActivityFeed({
               </div>
 
               <div className="shrink-0 text-right">
-                {event.amount != null && (
+                {event.amount != null && event.kind !== 'allowance.set' && (
                   <p
                     className={cx(
                       'numeric text-[13px] font-medium',
@@ -65,6 +67,28 @@ export function ActivityFeed({
                 </p>
               </div>
             </button>
+            {event.kind === 'allowance.set' && event.txId && (
+              <a
+                href={hashscanUrl('transaction', event.txId, event.source ? liveHederaNetwork : network)}
+                target="_blank"
+                rel="noreferrer"
+                className="-mt-2.5 mb-3 ml-[30px] flex w-fit items-center gap-1 font-mono text-[11.5px] text-faint underline-offset-4 hover:text-ink hover:underline focus-visible:underline active:opacity-70"
+              >
+                HashScan tx {event.txId}
+                <IconExternal className="h-3 w-3" />
+              </a>
+            )}
+            {event.scheduleId && (
+              <a
+                href={hashscanUrl('schedule', event.scheduleId, event.source ? liveHederaNetwork : network)}
+                target="_blank"
+                rel="noreferrer"
+                className="-mt-2.5 mb-3 ml-[30px] flex w-fit items-center gap-1 font-mono text-[11.5px] text-faint underline-offset-4 hover:text-ink hover:underline focus-visible:underline active:opacity-70"
+              >
+                Hedera schedule {event.scheduleId}
+                <IconExternal className="h-3 w-3" />
+              </a>
+            )}
           </li>
         )
       })}

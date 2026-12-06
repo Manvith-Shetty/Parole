@@ -1,6 +1,7 @@
 import type {
   ActivityEvent,
   Agent,
+  AgentHederaAccount,
   Policy,
   ResourceKind,
   Service,
@@ -264,6 +265,57 @@ const SEEDS: Seed[] = [
   },
 ]
 
+export const SAMPLE_TREASURY = {
+  accountId: '0.0.5120344',
+  evmAddress: '0x5a1f0c3e9b27d84f6e01a2c9b3d47e5f80c16b2d',
+  usdcBalance: 2_418.6,
+}
+
+const SAMPLE_QUARANTINE_ALLOWANCE = 5
+
+function hederaTxAt(iso: string, payer: string = SAMPLE_TREASURY.accountId): string {
+  const ms = Date.parse(iso)
+  const seconds = Math.floor(ms / 1000)
+  const nanos = String((ms % 1000) * 1_000_000 + 417_203).padStart(9, '0')
+  return `${payer}@${seconds}.${nanos}`
+}
+
+const SAMPLE_ACCOUNTS: Record<string, AgentHederaAccount> = {
+  etl: {
+    accountId: '0.0.5120391',
+    evmAddress: '0x3c9e71b04f2a6d58e1b7c0a94d26f3e85b1a07c4',
+    treasury: SAMPLE_TREASURY.accountId,
+    usdcBalance: 0.15,
+    allowance: SAMPLE_QUARANTINE_ALLOWANCE,
+    normalAllowance: 152.75,
+    quarantineAllowance: SAMPLE_QUARANTINE_ALLOWANCE,
+    status: 'ready',
+    allowanceBecause: 'quarantined',
+  },
+  analytics: {
+    accountId: '0.0.5120388',
+    evmAddress: '0x81d2f6a03b9c4e57d0a1e6b28c3f94a7e5d0b613',
+    treasury: SAMPLE_TREASURY.accountId,
+    usdcBalance: 0.06,
+    allowance: 684.4,
+    normalAllowance: 684.4,
+    quarantineAllowance: SAMPLE_QUARANTINE_ALLOWANCE,
+    status: 'ready',
+    allowanceBecause: 'cleared',
+  },
+  monitoring: {
+    accountId: '0.0.5120402',
+    evmAddress: '0x9f04b2c7e15a3d86c0e2f71b4a98d3c5e6017b28',
+    treasury: SAMPLE_TREASURY.accountId,
+    usdcBalance: 0.12,
+    allowance: SAMPLE_QUARANTINE_ALLOWANCE,
+    normalAllowance: 1_315.2,
+    quarantineAllowance: SAMPLE_QUARANTINE_ALLOWANCE,
+    status: 'ready',
+    allowanceBecause: 'quarantined',
+  },
+}
+
 function buildAgents(): Agent[] {
   const byId = new Map<string, Agent>()
 
@@ -299,6 +351,23 @@ function buildAgents(): Agent[] {
   }
 
   byId.get('etl')!.status = 'warning'
+  byId.get('etl')!.parole = {
+    reason: 'partner-feed#3f9c21ab',
+    releaseAt: new Date(NOW + 12 * 60_000).toISOString(),
+    scheduleId: '0.0.5123877',
+    releaseId: '7c41e9a2',
+    by: 'etl',
+  }
+  for (const [id, account] of Object.entries(SAMPLE_ACCOUNTS)) byId.get(id)!.hedera = { ...account }
+
+  byId.get('monitoring')!.status = 'warning'
+  byId.get('monitoring')!.parole = {
+    reason: 'logs:api#51be07d4',
+    releaseAt: new Date(NOW + 10 * 60_000).toISOString(),
+    scheduleId: '0.0.5123902',
+    releaseId: 'e03b5f17',
+    by: 'monitoring',
+  }
 
   return [...byId.values()]
 }
@@ -486,6 +555,108 @@ function buildRecent(): ActivityEvent[] {
   ]
 }
 
+function buildParole(): ActivityEvent[] {
+  const at = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+  return [
+    {
+      id: 'evt_parole_etl_set',
+      kind: 'agent.quarantined',
+      agentId: 'etl',
+      reason: 'partner-feed#3f9c21ab (read an untrusted partner feed)',
+      scheduleId: '0.0.5123877',
+      timestamp: minutesAgo(3),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_analytics_set',
+      kind: 'agent.quarantined',
+      agentId: 'analytics',
+      reason: 'web#8d01c7e2 (read an untrusted web page)',
+      scheduleId: '0.0.5123811',
+      timestamp: minutesAgo(85),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_analytics_fired',
+      kind: 'agent.released',
+      agentId: 'analytics',
+      reason: 'web#8d01c7e2',
+      scheduleId: '0.0.5123811',
+      timestamp: minutesAgo(70),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_analytics_cleared',
+      kind: 'agent.cleared',
+      agentId: 'analytics',
+      reason: 'parole date reached (Hedera schedule 0.0.5123811)',
+      scheduleId: '0.0.5123811',
+      timestamp: at(70 * 60_000 - 4_000),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_monitoring_set',
+      kind: 'agent.quarantined',
+      agentId: 'monitoring',
+      reason: 'logs:api#51be07d4 (read untrusted logs)',
+      scheduleId: '0.0.5123850',
+      timestamp: minutesAgo(20),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_monitoring_fired',
+      kind: 'agent.released',
+      agentId: 'monitoring',
+      reason: 'logs:api#51be07d4',
+      scheduleId: '0.0.5123850',
+      timestamp: minutesAgo(5),
+      network: 'hedera-testnet',
+    },
+    {
+      id: 'evt_parole_monitoring_rebooked',
+      kind: 'agent.quarantined',
+      agentId: 'monitoring',
+      reason: 'logs:api#51be07d4 (still holds untrusted text, new parole date)',
+      scheduleId: '0.0.5123902',
+      timestamp: at(5 * 60_000 - 6_000),
+      network: 'hedera-testnet',
+    },
+  ]
+}
+
+function buildAllowances(agents: Agent[]): ActivityEvent[] {
+  const at = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+  const rows: Array<{ id: string; agentId: string; amount: number; because: string; timestamp: string }> = [
+    { id: 'analytics_opened', agentId: 'analytics', amount: 687.6, because: 'opened', timestamp: daysAgo(2, 11, 4) },
+    { id: 'etl_opened', agentId: 'etl', amount: 160, because: 'opened', timestamp: daysAgo(2, 11, 5) },
+    { id: 'analytics_quarantined', agentId: 'analytics', amount: SAMPLE_QUARANTINE_ALLOWANCE, because: 'quarantined', timestamp: at(85 * 60_000 - 4_000) },
+    { id: 'analytics_cleared', agentId: 'analytics', amount: 684.4, because: 'cleared', timestamp: at(70 * 60_000 - 8_000) },
+    { id: 'etl_quarantined', agentId: 'etl', amount: SAMPLE_QUARANTINE_ALLOWANCE, because: 'quarantined', timestamp: at(3 * 60_000 - 4_000) },
+    { id: 'monitoring_opened', agentId: 'monitoring', amount: 1_320, because: 'opened', timestamp: daysAgo(2, 11, 6) },
+    { id: 'monitoring_quarantined_first', agentId: 'monitoring', amount: SAMPLE_QUARANTINE_ALLOWANCE, because: 'quarantined', timestamp: at(20 * 60_000 - 4_000) },
+    { id: 'monitoring_cleared', agentId: 'monitoring', amount: 1_315.2, because: 'cleared', timestamp: at(5 * 60_000 - 3_000) },
+    { id: 'monitoring_quarantined', agentId: 'monitoring', amount: SAMPLE_QUARANTINE_ALLOWANCE, because: 'quarantined', timestamp: at(5 * 60_000 - 9_000) },
+  ]
+  return rows.map((row) => {
+    const account = agents.find((a) => a.id === row.agentId)?.hedera
+    const txId = hederaTxAt(row.timestamp)
+    if (account && row.id === `${row.agentId}_${account.allowanceBecause}`) account.allowanceTx = txId
+    return {
+      id: `evt_allowance_${row.id}`,
+      kind: 'allowance.set' as const,
+      agentId: row.agentId,
+      amount: row.amount,
+      reason: row.because,
+      counted: false,
+      timestamp: row.timestamp,
+      txId,
+      hederaAccount: account?.accountId,
+      treasury: SAMPLE_TREASURY.accountId,
+      network: 'hedera-testnet' as const,
+    }
+  })
+}
+
 export interface InitialState {
   agents: Agent[]
   events: ActivityEvent[]
@@ -512,7 +683,7 @@ export function buildInitialState(): InitialState {
     }
   }
 
-  const events = [...payments, ...buildBlocked(), ...buildLifecycle(agents), ...recent].sort(
+  const events = [...payments, ...buildBlocked(), ...buildLifecycle(agents), ...buildParole(), ...buildAllowances(agents), ...recent].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
   )
 

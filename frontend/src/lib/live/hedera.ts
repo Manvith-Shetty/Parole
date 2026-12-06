@@ -1,5 +1,5 @@
 import { config } from '../config'
-import type { ComputeEvent, QuarantineMessage, Receipt, Refusal, ServiceAnnouncement } from '../gateway/types'
+import type { AllowanceMessage, ComputeEvent, QuarantineMessage, Receipt, Refusal, ReleaseMessage, ServiceAnnouncement } from '../gateway/types'
 
 export const HBAR_DECIMALS = 8
 
@@ -9,6 +9,8 @@ export type TopicEntry =
   | { kind: 'announce'; sequence: number; consensusAt: string; body: ServiceAnnouncement }
   | { kind: 'teardown'; sequence: number; consensusAt: string; body: ComputeEvent }
   | { kind: 'quarantine'; sequence: number; consensusAt: string; body: QuarantineMessage }
+  | { kind: 'release'; sequence: number; consensusAt: string; body: ReleaseMessage }
+  | { kind: 'allowance'; sequence: number; consensusAt: string; body: AllowanceMessage }
 
 interface MirrorMessage {
   consensus_timestamp: string
@@ -58,6 +60,10 @@ export async function readTopic(topicId: string, maxPages = 5): Promise<TopicEnt
         out.push({ ...base, kind: 'teardown', body: body as ComputeEvent })
       } else if (kind.startsWith('parole.quarantine') && typeof (body as QuarantineMessage).agent === 'string') {
         out.push({ ...base, kind: 'quarantine', body: body as QuarantineMessage })
+      } else if (kind.startsWith('parole.release') && typeof (body as ReleaseMessage).agent === 'string') {
+        out.push({ ...base, kind: 'release', body: body as ReleaseMessage })
+      } else if (kind.startsWith('parole.allowance') && typeof (body as AllowanceMessage).agent === 'string') {
+        out.push({ ...base, kind: 'allowance', body: body as AllowanceMessage })
       }
     }
     path = data.links?.next ?? null
@@ -92,4 +98,24 @@ export async function readAccount(id: string): Promise<PayerAccount> {
       account.max_automatic_token_associations === -1 ||
       (account.max_automatic_token_associations ?? 0) > 0,
   }
+}
+
+export interface TokenAllowance {
+  spender: string
+  tokenId: string
+  amount: number
+}
+
+export async function readTokenAllowances(owner: string): Promise<TokenAllowance[]> {
+  const data = await mirror<{ allowances?: Array<{ spender?: unknown; token_id?: unknown; amount?: unknown }> }>(
+    `/api/v1/accounts/${owner}/allowances/tokens?limit=100`,
+  )
+  const out: TokenAllowance[] = []
+  for (const a of data.allowances ?? []) {
+    if (typeof a.spender !== 'string' || typeof a.token_id !== 'string') continue
+    const amount = typeof a.amount === 'number' ? a.amount : typeof a.amount === 'string' && /^\d+$/.test(a.amount) ? Number(a.amount) : undefined
+    if (amount === undefined) continue
+    out.push({ spender: a.spender, tokenId: a.token_id, amount: a.token_id === config.assetTokenId ? amount / 10 ** config.assetDecimals : amount })
+  }
+  return out
 }

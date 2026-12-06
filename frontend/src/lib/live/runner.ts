@@ -119,6 +119,7 @@ export interface RunnerInfo {
   planner?: string | null
   quarantine?: QuarantineMode
   trader?: boolean
+  agent_accounts?: 'on' | 'off'
 }
 
 export interface ProviderEntry {

@@ -24,6 +24,9 @@ export interface RunnerWallets {
   hedera: HederaWallet
   quarantine: string
   trading: boolean
+  agent_accounts?: unknown
+  agentAccounts?: unknown
+  treasury?: unknown
 }
 
 export interface GatewayWallet {
