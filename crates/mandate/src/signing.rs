@@ -14,6 +14,11 @@ pub struct AgentKey {
 }
 
 impl AgentKey {
+    #[must_use]
+    pub const fn from_signer(signer: PrivateKeySigner) -> Self {
+        Self { signer }
+    }
+
     pub fn parse(hex_key: &str) -> anyhow::Result<Self> {
         Ok(Self {
             signer: hex_key.trim().trim_start_matches("0x").parse()?,
@@ -38,18 +43,6 @@ pub fn recover_agent(quote_id: &str, agent: &str, signature_hex: &str) -> Option
     signature.recover_address_from_msg(agent_message(quote_id, agent).as_bytes()).ok()
 }
 
-pub fn parse_agent_keys(raw: &str) -> anyhow::Result<Vec<(String, AgentKey)>> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(|entry| {
-            let (name, key) = entry
-                .split_once('=')
-                .ok_or_else(|| anyhow::anyhow!("AGENT_KEYS entries look like name=0xkey"))?;
-            Ok((name.trim().to_owned(), AgentKey::parse(key)?))
-        })
-        .collect()
-}
 
 #[cfg(test)]
 mod tests {
@@ -71,13 +64,5 @@ mod tests {
         assert_ne!(recover_agent("q2", "sub.agent.root", &sig), Some(key.address()));
         assert_ne!(recover_agent("q1", "agent.root", &sig), Some(key.address()));
         assert_eq!(recover_agent("q1", "sub.agent.root", "0xnothex"), None);
-    }
-
-    #[test]
-    fn agent_keys_parse_from_a_list() {
-        let keys = parse_agent_keys(&format!("sub.agent.root={KEY}, agent.root={KEY}")).unwrap();
-        assert_eq!(keys.len(), 2);
-        assert_eq!(keys[1].0, "agent.root");
-        assert!(parse_agent_keys("nonsense").is_err());
     }
 }

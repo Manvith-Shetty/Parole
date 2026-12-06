@@ -1646,6 +1646,7 @@ name = "common"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hedera",
  "reqwest",
  "serde",
  "serde_json",
@@ -3399,6 +3400,7 @@ dependencies = [
  "futures",
  "meter",
  "serde",
+ "serde_json",
  "thiserror",
  "time",
  "tokio",

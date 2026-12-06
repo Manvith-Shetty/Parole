@@ -27,26 +27,7 @@ impl MandateMode {
 
 #[derive(Debug, Clone)]
 pub struct HcsConfig {
-    pub operator_id: String,
-    pub operator_key: String,
     pub topic_id: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct OperatorEnv {
-    pub network: String,
-    pub operator_id: String,
-    pub operator_key: String,
-}
-
-impl OperatorEnv {
-    pub fn from_env() -> Result<Self, String> {
-        Ok(Self {
-            network: get_from_env_unsafe("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into()),
-            operator_id: get_from_env_unsafe("HEDERA_OPERATOR_ID")?,
-            operator_key: get_from_env_unsafe("HEDERA_OPERATOR_KEY")?,
-        })
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -180,18 +161,10 @@ impl Config {
         let base_url: String = get_from_env_unsafe("BASE_URL")
             .unwrap_or_else(|_| format!("http://localhost:{port}"));
 
-        let hcs = match (
-            get_from_env_unsafe::<String>("HEDERA_OPERATOR_ID"),
-            get_from_env_unsafe::<String>("HEDERA_OPERATOR_KEY"),
-            get_from_env_unsafe::<String>("HCS_TOPIC_ID"),
-        ) {
-            (Ok(operator_id), Ok(operator_key), Ok(topic_id)) => Some(HcsConfig {
-                operator_id,
-                operator_key,
-                topic_id,
-            }),
-            _ => None,
-        };
+        let hcs = get_from_env_unsafe::<String>("HCS_TOPIC_ID")
+            .ok()
+            .filter(|t| !t.trim().is_empty())
+            .map(|topic_id| HcsConfig { topic_id: topic_id.trim().to_owned() });
 
         let pay_to: String = get_from_env_unsafe("PAYMENT_ACCOUNT_ID").map_err(|e| {
             format!("PAYMENT_ACCOUNT_ID is required (the account payments credit): {e}")

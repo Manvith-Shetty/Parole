@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
-use gateway::env::OperatorEnv;
-use gateway::hcs::{client_for, parse_private_key};
-use hedera::TopicCreateTransaction;
+use common::hedera_wallet::GeneratedWallet;
+use hedera::PublicKey;
 
 fn main() -> Result<()> {
     dotenvy::dotenv().ok();
@@ -9,27 +8,24 @@ fn main() -> Result<()> {
 }
 
 async fn run() -> Result<()> {
-    let env = OperatorEnv::from_env().map_err(|e| anyhow::anyhow!(e))?;
-    let client = client_for(&env.network, &env.operator_id, &env.operator_key)?;
-    let key = parse_private_key(&env.operator_key)?;
-
-    let receipt = TopicCreateTransaction::new()
-        .topic_memo("x402 Hedera metered inference — settlement receipts")
-        .submit_key(key.public_key())
-        .execute(&client)
-        .await
-        .context("topic create failed")?
-        .get_receipt(&client)
-        .await
-        .context("topic create did not reach consensus")?;
-
-    let topic_id = receipt.topic_id.context("receipt carried no topic id")?;
-    let explorer = if env.network.contains("mainnet") {
-        "mainnet"
-    } else {
-        "testnet"
-    };
-
+    let network = std::env::var("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into());
+    let keys = mandate::KeyFile::from_env()?;
+    let wallet = GeneratedWallet::new(
+        keys.secret(mandate::keys::HEDERA).as_slice(),
+        &network,
+        std::env::var("MIRROR_URL").ok(),
+        std::env::var("HEDERA_USDC").ok(),
+    )?;
+    wallet.refresh().await?;
+    let also = std::env::var("ALSO_SUBMIT_KEYS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| PublicKey::from_str_der(k).with_context(|| format!("bad public key {k}")))
+        .collect::<Result<Vec<_>>>()?;
+    let topic_id = gateway::hcs::create_topic(&wallet, &also).await?;
+    let explorer = if network.contains("mainnet") { "mainnet" } else { "testnet" };
     println!("HCS_TOPIC_ID={topic_id}");
     println!("https://hashscan.io/{explorer}/topic/{topic_id}");
     Ok(())

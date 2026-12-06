@@ -2,7 +2,8 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use hedera::{AccountId, Client, PrivateKey, TopicId, TopicMessageSubmitTransaction};
+use common::hedera_wallet::GeneratedWallet;
+use hedera::{KeyList, PublicKey, TopicCreateTransaction, TopicId, TopicMessageSubmitTransaction};
 use meter::{ComputeEvent, Receipt, Refusal, ServiceAnnouncement, Usage};
 use r402_protocol::payment::SettleResponse;
 use r402_server::{ResourceServerHooks, SettleContext, SettleResultContext};
@@ -12,32 +13,27 @@ use crate::env::{Config, HcsConfig};
 use crate::ledger::SpendLedger;
 use crate::quotes::QuoteStore;
 
-pub fn parse_private_key(raw: &str) -> Result<PrivateKey> {
-    let trimmed = raw.trim();
-    let s = trimmed.strip_prefix("0x").unwrap_or(trimmed);
-    [
-        PrivateKey::from_str_der(s).ok(),
-        PrivateKey::from_str_ecdsa(s).ok(),
-        PrivateKey::from_str_ed25519(s).ok(),
-        PrivateKey::from_str(s).ok(),
-    ]
-    .into_iter()
-    .flatten()
-    .next()
-    .context("could not parse Hedera private key")
-}
-
-pub fn client_for(network: &str, account_id: &str, private_key: &str) -> Result<Client> {
-    let client = if network.contains("mainnet") {
-        Client::for_mainnet()
-    } else {
-        Client::for_testnet()
-    };
-    client.set_operator(
-        AccountId::from_str(account_id).context("invalid operator account id")?,
-        parse_private_key(private_key)?,
-    );
-    Ok(client)
+pub async fn create_topic(wallet: &GeneratedWallet, also: &[PublicKey]) -> Result<TopicId> {
+    let client = wallet
+        .ready_account()
+        .and_then(|_| wallet.client())
+        .ok_or_else(|| anyhow::anyhow!(wallet.not_ready_message()))?;
+    let mut submit = KeyList::new();
+    submit.push(wallet.private_key().public_key().into());
+    for key in also {
+        submit.push((*key).into());
+    }
+    submit.threshold = Some(1);
+    let receipt = TopicCreateTransaction::new()
+        .topic_memo("Leash audit trail: payments, refusals, quarantines")
+        .submit_key(submit)
+        .execute(&client)
+        .await
+        .context("topic create failed")?
+        .get_receipt(&client)
+        .await
+        .context("topic create did not reach consensus")?;
+    receipt.topic_id.context("receipt carried no topic id")
 }
 
 const LOG_CAPACITY: usize = 100;
@@ -122,16 +118,19 @@ impl HcsMessage {
 }
 
 pub fn spawn_publisher(
-    network: &str,
+    wallet: Arc<GeneratedWallet>,
     cfg: &HcsConfig,
 ) -> Result<mpsc::UnboundedSender<HcsMessage>> {
-    let client = client_for(network, &cfg.operator_id, &cfg.operator_key)?;
     let topic = TopicId::from_str(&cfg.topic_id).context("invalid HCS_TOPIC_ID")?;
     let (tx, mut rx) = mpsc::unbounded_channel::<HcsMessage>();
 
     tokio::spawn(async move {
         while let Some(message) = rx.recv().await {
             let Ok(body) = message.body() else {
+                continue;
+            };
+            let Some(client) = wallet.ready_account().and_then(|_| wallet.client()) else {
+                tracing::warn!(kind = message.label(), "not published to HCS: {}", wallet.not_ready_message());
                 continue;
             };
             let mut delay = std::time::Duration::from_millis(500);

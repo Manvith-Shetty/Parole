@@ -59,7 +59,7 @@ pub(crate) struct Written {
 }
 
 impl Watcher {
-    pub(crate) fn from_env() -> anyhow::Result<Self> {
+    pub(crate) fn from_env(keys: &mandate::KeyFile) -> anyhow::Result<Self> {
         let mode: String = get_from_env_unsafe("QUARANTINE_MODE").unwrap_or_else(|_| "off".into());
         match mode.trim() {
             "" | "off" => Ok(Self::Off),
@@ -70,8 +70,11 @@ impl Watcher {
                     .map_err(anyhow::Error::msg)?;
                 let registry: String =
                     get_from_env_unsafe("MANDATE_REGISTRY_ADDRESS").map_err(anyhow::Error::msg)?;
-                let key: String = get_from_env_unsafe("WATCHER_KEY").map_err(anyhow::Error::msg)?;
-                let quarantiner = mandate::EnsQuarantiner::new(rpc.parse()?, registry.parse()?, &key)?;
+                let quarantiner = mandate::EnsQuarantiner::with_signer(
+                    rpc.parse()?,
+                    registry.parse()?,
+                    keys.signer(mandate::keys::WATCHER),
+                );
                 tracing::info!(watcher = %quarantiner.watcher(), "quarantines go to ENS");
                 Ok(Self::Ens(quarantiner))
             }
@@ -164,13 +167,10 @@ fn announce(runner: &Arc<Runner>, message: Value) {
     let Some(topic) = runner.topic_id.as_deref().and_then(|t| hedera::TopicId::from_str(t).ok()) else {
         return;
     };
-    let client = if runner.hedera_network.contains("mainnet") {
-        hedera::Client::for_mainnet()
-    } else {
-        hedera::Client::for_testnet()
+    let Some(client) = runner.hedera.ready_account().and_then(|_| runner.hedera.client()) else {
+        tracing::warn!("quarantine not recorded on HCS: {}", runner.hedera.not_ready_message());
+        return;
     };
-    let signer = runner.hcs_operator.as_ref().unwrap_or(&runner.wallet);
-    client.set_operator(signer.account_id, signer.private_key.clone());
     let body = message.to_string();
     tokio::spawn(async move {
         let mut delay = Duration::from_millis(500);

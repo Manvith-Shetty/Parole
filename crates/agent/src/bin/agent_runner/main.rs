@@ -31,9 +31,8 @@ const DEFAULT_PROMPT: &str = "Explain Hedera's hashgraph consensus in three sent
 const AUDIT_WAIT: Duration = Duration::from_secs(30);
 
 struct Runner {
-    wallet: Wallet,
-    hcs_operator: Option<Wallet>,
-    hedera_network: String,
+    keys: mandate::KeyFile,
+    hedera: Arc<common::hedera_wallet::GeneratedWallet>,
     providers: Vec<String>,
     mirror_url: String,
     topic_id: Option<String>,
@@ -46,13 +45,42 @@ struct Runner {
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
     watcher: taint::Watcher,
     trader: Option<trader::Trader>,
-    agent_keys: Vec<(String, mandate::AgentKey)>,
+    agent_names: Vec<String>,
 }
 
 impl Runner {
     fn sign_for(&self, quote_id: &str, agent: &str) -> Option<String> {
-        let (_, key) = self.agent_keys.iter().find(|(name, _)| name == agent)?;
-        key.sign(quote_id, agent).ok()
+        self.keys.agent_key(agent).sign(quote_id, agent).ok()
+    }
+
+    fn wallet(&self) -> Result<Wallet> {
+        let account_id = self
+            .hedera
+            .ready_account()
+            .ok_or_else(|| anyhow::anyhow!(self.hedera.not_ready_message()))?;
+        Ok(Wallet { account_id, private_key: self.hedera.private_key() })
+    }
+
+    fn payer(&self) -> String {
+        self.hedera.account().map_or_else(|| self.hedera.evm_address().to_owned(), |a| a.to_string())
+    }
+
+    fn wallets(&self) -> Value {
+        let signers: serde_json::Map<String, Value> = self
+            .agent_names
+            .iter()
+            .map(|name| (name.clone(), json!(self.keys.agent_key(name).address().to_string())))
+            .collect();
+        json!({
+            "key_file": self.keys.path().display().to_string(),
+            "watcher": self.keys.address(mandate::keys::WATCHER).to_string(),
+            "trader": self.keys.address(mandate::keys::TRADER).to_string(),
+            "fixer": self.keys.address(mandate::keys::FIXER).to_string(),
+            "signers": signers,
+            "hedera": self.hedera.describe(),
+            "quarantine": self.watcher.mode(),
+            "trading": self.trader.is_some(),
+        })
     }
 }
 
@@ -77,9 +105,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let account_id: String = get_from_env_unsafe("HEDERA_ACCOUNT_ID").map_err(anyhow::Error::msg)?;
-    let private_key: String =
-        get_from_env_unsafe("HEDERA_PRIVATE_KEY").map_err(anyhow::Error::msg)?;
+    let keys = mandate::KeyFile::from_env()?;
     let providers: String =
         get_from_env_unsafe("PROVIDERS").unwrap_or_else(|_| "http://localhost:4021".into());
     let port: u16 = get_from_env_unsafe("RUNNER_PORT").unwrap_or(4030);
@@ -89,30 +115,29 @@ async fn main() -> Result<()> {
         token.is_some() || !hedera_network.contains("mainnet"),
         "refusing to run on mainnet without RUNNER_TOKEN; anyone who can reach the runner could spend from its wallet"
     );
-    let hcs_operator = match (
-        get_from_env_unsafe::<String>("HEDERA_OPERATOR_ID"),
-        get_from_env_unsafe::<String>("HEDERA_OPERATOR_KEY"),
-    ) {
-        (Ok(id), Ok(key)) if !id.trim().is_empty() && !key.trim().is_empty() => Some(Wallet::new(&id, &key)?),
-        _ => None,
-    };
+    mandate::keys::refuse_raw_keys()?;
+    let mirror_url: String = get_from_env_unsafe::<String>("MIRROR_URL")
+        .unwrap_or_else(|_| common::mirror::default_mirror(&hedera_network).to_owned())
+        .trim_end_matches('/')
+        .to_owned();
+    let hedera = Arc::new(common::hedera_wallet::GeneratedWallet::new(
+        keys.secret(mandate::keys::HEDERA).as_slice(),
+        &hedera_network,
+        Some(mirror_url.clone()),
+        get_from_env_unsafe::<String>("HEDERA_USDC").ok(),
+    )?);
+    hedera.spawn_watch("agents");
+    let watcher = taint::Watcher::from_env(&keys)?;
+    let trader = trader::Trader::from_env(&keys);
 
     let runner = Arc::new(Runner {
-        wallet: Wallet::new(&account_id, &private_key)?,
-        hcs_operator,
-        hedera_network,
+        hedera,
         providers: providers
             .split(',')
             .map(|s| s.trim().trim_end_matches('/').to_owned())
             .filter(|s| !s.is_empty())
             .collect(),
-        mirror_url: get_from_env_unsafe::<String>("MIRROR_URL")
-            .unwrap_or_else(|_| {
-                default_mirror(&get_from_env_unsafe::<String>("HEDERA_NETWORK").unwrap_or_default())
-                    .to_owned()
-            })
-            .trim_end_matches('/')
-            .to_owned(),
+        mirror_url,
         topic_id: get_from_env_unsafe::<String>("HCS_TOPIC_ID").ok().filter(|t| !t.is_empty()),
         max_atomic: get_from_env_unsafe("RUNNER_MAX_ATOMIC").unwrap_or(10_000),
         max_output_tokens: get_from_env_unsafe("MAX_OUTPUT_TOKENS").unwrap_or(128),
@@ -128,17 +153,20 @@ async fn main() -> Result<()> {
         busy: Arc::new(Mutex::new(None)),
         autopilot: autopilot::Config::from_env(),
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
-        watcher: taint::Watcher::from_env()?,
-        trader: trader::Trader::from_env(),
-        agent_keys: get_from_env_unsafe::<String>("AGENT_KEYS")
-            .ok()
-            .map(|raw| mandate::parse_agent_keys(&raw))
-            .transpose()?
-            .unwrap_or_default(),
+        watcher,
+        trader,
+        agent_names: get_from_env_unsafe::<String>("AGENT_NAMES")
+            .unwrap_or_else(|_| "root,agent.root,sub.agent.root".into())
+            .split(',')
+            .map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .collect(),
+        keys,
     });
-    for (name, key) in &runner.agent_keys {
-        tracing::info!(agent = %name, signer = %key.address(), "agent key loaded");
+    if runner.keys.created() {
+        tracing::info!(file = %runner.keys.path().display(), "created new agent wallets; authorize them from the dashboard (Wallets page)");
     }
+    tracing::info!(wallets = %runner.wallets(), "agent wallets");
     autopilot::spawn_watcher(Arc::clone(&runner));
     if let Some(planner) = runner.planner.clone() {
         tokio::spawn(async move {
@@ -150,6 +178,7 @@ async fn main() -> Result<()> {
 
     let app = Router::new()
         .route("/v1/runner", get(info))
+        .route("/v1/wallets", get(wallets_route))
         .route("/v1/providers", get(providers_route))
         .route("/v1/run", post(run))
         .route("/v1/resources", get(resources_route))
@@ -165,7 +194,7 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("binding {addr}"))?;
     tracing::info!(
-        payer = %runner.wallet.account_id,
+        payer = %runner.payer(),
         providers = ?runner.providers,
         max_atomic = runner.max_atomic,
         token = runner.token.is_some(),
@@ -212,7 +241,7 @@ fn valid_agent_name(name: &str) -> bool {
 
 async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
     Json(json!({
-        "payer": runner.wallet.account_id.to_string(),
+        "payer": runner.payer(),
         "providers": runner.providers,
         "topic": runner.topic_id,
         "max_atomic": runner.max_atomic,
@@ -222,6 +251,10 @@ async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
         "quarantine": runner.watcher.mode(),
         "trader": runner.trader.is_some(),
     }))
+}
+
+async fn wallets_route(State(runner): State<Arc<Runner>>) -> Json<Value> {
+    Json(runner.wallets())
 }
 
 async fn providers_route(State(runner): State<Arc<Runner>>) -> Json<Value> {
@@ -241,14 +274,6 @@ impl Discovered {
             Ok(manifest) => json!({ "base_url": self.base_url, "source": self.source, "manifest": manifest }),
             Err(error) => json!({ "base_url": self.base_url, "source": self.source, "error": error }),
         }
-    }
-}
-
-fn default_mirror(network: &str) -> &'static str {
-    if network.contains("mainnet") {
-        "https://mainnet-public.mirrornode.hedera.com"
-    } else {
-        "https://testnet.mirrornode.hedera.com"
     }
 }
 
@@ -628,12 +653,12 @@ struct Bought {
 
 async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> Result<Option<Bought>> {
     let Order { agent, service, prompt, max_output_tokens, budget, job, action, only_provider, await_audit } = order;
-    let client = Client::new(runner.wallet.clone());
+    let client = Client::new(runner.wallet()?);
     emit(json!({
         "step": "start",
         "agent": agent,
         "service": service,
-        "payer": runner.wallet.account_id.to_string(),
+        "payer": runner.payer(),
         "prompt": prompt,
         "budget_atomic": budget,
         "max_output_tokens": max_output_tokens,
@@ -767,7 +792,7 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
                 emit(json!({ "step": "payment_required", "requirements": requirements }));
             }
         }
-        emit(json!({ "step": "paying", "payer": runner.wallet.account_id.to_string() }));
+        emit(json!({ "step": "paying", "payer": runner.payer() }));
         let outcome = match client.purchase(offer, agent, budget, signature.as_deref()).await {
             Ok(outcome) => outcome,
             Err(error) => {

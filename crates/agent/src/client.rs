@@ -1,5 +1,3 @@
-use std::str::FromStr;
-
 use anyhow::{Context, Result, bail};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use hedera::{AccountId, PrivateKey};
@@ -12,15 +10,6 @@ use r402_http::{WithPayments, X402Client};
 pub struct Wallet {
     pub account_id: AccountId,
     pub private_key: PrivateKey,
-}
-
-impl Wallet {
-    pub fn new(account_id: &str, private_key: &str) -> Result<Self> {
-        Ok(Self {
-            account_id: AccountId::from_str(account_id).context("invalid account id")?,
-            private_key: parse_private_key(private_key)?,
-        })
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -246,21 +235,6 @@ pub fn hashscan_tx(network: &str, transaction: &str) -> String {
     format!("https://hashscan.io/{net}/transaction/{transaction}")
 }
 
-fn parse_private_key(raw: &str) -> Result<PrivateKey> {
-    let trimmed = raw.trim();
-    let s = trimmed.strip_prefix("0x").unwrap_or(trimmed);
-    [
-        PrivateKey::from_str_der(s).ok(),
-        PrivateKey::from_str_ecdsa(s).ok(),
-        PrivateKey::from_str_ed25519(s).ok(),
-        PrivateKey::from_str(s).ok(),
-    ]
-    .into_iter()
-    .flatten()
-    .next()
-    .context("could not parse private key")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +265,21 @@ mod tests {
         assert_eq!(settlement.transaction, "0.0.1@1.2");
         assert_eq!(settlement.network, "hedera:testnet");
         assert_eq!(settlement.payer, "0.0.99");
+    }
+
+    #[test]
+    fn the_hedera_wallet_address_is_the_ethereum_address_of_its_key() {
+        let keys = mandate::KeyFile::from_seed(alloy_primitives_seed());
+        let secret = keys.secret(mandate::keys::HEDERA);
+        let wallet = common::hedera_wallet::GeneratedWallet::new(secret.as_slice(), "testnet", None, None).unwrap();
+        assert_eq!(
+            wallet.evm_address().to_lowercase(),
+            keys.address(mandate::keys::HEDERA).to_string().to_lowercase()
+        );
+    }
+
+    fn alloy_primitives_seed() -> mandate::keys::Seed {
+        mandate::keys::Seed::repeat_byte(9)
     }
 
     #[test]

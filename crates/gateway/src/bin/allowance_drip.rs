@@ -2,8 +2,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use gateway::env::{DripEnv, OperatorEnv};
-use gateway::hcs::client_for;
+use common::hedera_wallet::GeneratedWallet;
+use gateway::env::DripEnv;
 use hedera::{AccountId, Hbar, ScheduleCreateTransaction, TransferTransaction};
 
 fn main() -> Result<()> {
@@ -18,17 +18,23 @@ fn main() -> Result<()> {
 }
 
 async fn run() -> Result<()> {
-    let operator = OperatorEnv::from_env().map_err(|e| anyhow::anyhow!(e))?;
+    let network = std::env::var("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into());
     let drip = DripEnv::from_env().map_err(|e| anyhow::anyhow!(e))?;
-
-    let client = client_for(&operator.network, &operator.operator_id, &operator.operator_key)?;
-    let operator_id =
-        AccountId::from_str(&operator.operator_id).context("invalid HEDERA_OPERATOR_ID")?;
+    let keys = mandate::KeyFile::from_env()?;
+    let wallet = GeneratedWallet::new(
+        keys.secret(mandate::keys::HEDERA).as_slice(),
+        &network,
+        std::env::var("MIRROR_URL").ok(),
+        std::env::var("HEDERA_USDC").ok(),
+    )?;
+    wallet.refresh().await?;
+    let operator_id = wallet.ready_account().ok_or_else(|| anyhow::anyhow!(wallet.not_ready_message()))?;
+    let client = wallet.client().context("no Hedera account")?;
     let agent = AccountId::from_str(&drip.agent_account_id)
         .context("invalid AGENT_ACCOUNT_ID")?;
 
     let amount = Hbar::from_tinybars(drip.amount_tinybar);
-    let explorer = if operator.network.contains("mainnet") {
+    let explorer = if network.contains("mainnet") {
         "mainnet"
     } else {
         "testnet"

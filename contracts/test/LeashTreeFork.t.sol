@@ -3,8 +3,20 @@ pragma solidity ^0.8.20;
 import "../script/LeashTree.sol";
 
 interface TreeVm {
+    struct Log {
+        bytes32[] topics;
+        bytes data;
+        address emitter;
+    }
+
     function warp(uint256) external;
     function prank(address) external;
+    function recordLogs() external;
+    function getRecordedLogs() external returns (Log[] memory);
+}
+
+interface RolesT {
+    function revokeRoles(uint256 resource, uint256 roleBitmap, address account) external returns (bool);
 }
 
 interface IErc20T {
@@ -90,6 +102,26 @@ contract LeashTreeForkTest is LeashTree {
         vm.prank(WATCHER);
         (bool ok,) = address(t.rSub).call(abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "swapBudget", "999999999999")));
         require(!ok, "watcher raised the budget");
+    }
+
+    function testOwnerCanSwapTheWatcher() public {
+        if (!live) return;
+        address next = address(0x7A1E8);
+        bytes memory setter = abi.encodeCall(IEnsPermissionedResolver.setText, ("", "quarantined", ""));
+        vm.recordLogs();
+        t.rSub.grantSetterRoles(setter, next);
+        TreeVm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1 && address(uint160(uint256(logs[0].topics[2]))) == next, "grant event");
+        uint256 resource = uint256(logs[0].topics[1]);
+        (, uint256 granted) = abi.decode(logs[0].data, (uint256, uint256));
+        RolesT(address(t.rSub)).revokeRoles(resource, granted, WATCHER);
+        bytes memory dns = EnsText.encode("sub.agent.root");
+        vm.prank(WATCHER);
+        (bool oldOk,) = address(t.rSub).call(abi.encodeCall(IEnsPermissionedResolver.setText, (dns, "quarantined", "x")));
+        require(!oldOk, "old watcher still writes");
+        vm.prank(next);
+        t.rSub.setText(dns, "quarantined", "news:new");
+        require(keccak256(bytes(_text(address(t.rSub), "sub.agent.root", "quarantined"))) == keccak256("news:new"), "new watcher");
     }
 
     function testRegistrarRefusesStrangersAndRicherChildren() public {

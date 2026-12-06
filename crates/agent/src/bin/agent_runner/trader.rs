@@ -71,21 +71,20 @@ pub(crate) struct Trader {
 }
 
 impl Trader {
-    pub(crate) fn from_env() -> Option<Self> {
+    pub(crate) fn from_env(keys: &mandate::KeyFile) -> Option<Self> {
         let get = |k: &str| get_from_env_unsafe::<String>(k).ok().filter(|v| !v.trim().is_empty());
-        let (Some(key), Some(account), Some(ledger), Some(rpc), Some(uniswap)) = (
-            get("TRADER_KEY"),
+        let (Some(account), Some(ledger), Some(rpc), Some(uniswap)) = (
             get("LEASH_ACCOUNT"),
             get("LEASH_LEDGER"),
             get("ETH_RPC_URL").or_else(|| get("SEPOLIA_RPC_URL")),
             UniswapApi::from_env(),
         ) else {
-            tracing::info!("trading agent off: needs TRADER_KEY, LEASH_ACCOUNT, LEASH_LEDGER, ETH_RPC_URL, UNISWAP_API_KEY");
+            tracing::info!("trading agent off: needs LEASH_ACCOUNT, LEASH_LEDGER, ETH_RPC_URL, UNISWAP_API_KEY");
             return None;
         };
         let (usdc, weth) = default_tokens(uniswap.chain_id());
         let build = || -> anyhow::Result<Self> {
-            let signer: PrivateKeySigner = key.trim().trim_start_matches("0x").parse()?;
+            let signer: PrivateKeySigner = keys.signer(mandate::keys::TRADER);
             let chain = ProviderBuilder::new().wallet(signer).connect_http(rpc.parse()?).erased();
             Ok(Self {
                 agent: get("TRADER_AGENT").unwrap_or_else(|| "sub.agent.root".into()),

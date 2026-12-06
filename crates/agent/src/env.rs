@@ -2,8 +2,7 @@ use common::utils::get_from_env_unsafe;
 
 #[derive(Debug, Clone)]
 pub struct AgentEnv {
-    pub account_id: String,
-    pub private_key: String,
+    pub network: String,
     pub providers: Vec<String>,
     pub prompt: String,
     pub max_output_tokens: u64,
@@ -17,8 +16,7 @@ impl AgentEnv {
             get_from_env_unsafe("PROVIDERS").unwrap_or_else(|_| "http://localhost:4021".into());
 
         Ok(Self {
-            account_id: get_from_env_unsafe("HEDERA_ACCOUNT_ID")?,
-            private_key: get_from_env_unsafe("HEDERA_PRIVATE_KEY")?,
+            network: get_from_env_unsafe("HEDERA_NETWORK").unwrap_or_else(|_| "testnet".into()),
             providers: providers
                 .split(',')
                 .map(|s| s.trim().trim_end_matches('/').to_owned())

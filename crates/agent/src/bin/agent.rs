@@ -8,10 +8,18 @@ async fn main() -> Result<()> {
     dotenvy::dotenv().ok();
 
     let env = AgentEnv::from_env().map_err(|e| anyhow::anyhow!(e))?;
-    let wallet = Wallet::new(&env.account_id, &env.private_key)?;
-    let client = Client::new(wallet);
+    let keys = mandate::KeyFile::from_env()?;
+    let hedera = common::hedera_wallet::GeneratedWallet::new(
+        keys.secret(mandate::keys::HEDERA).as_slice(),
+        &env.network,
+        std::env::var("MIRROR_URL").ok(),
+        std::env::var("HEDERA_USDC").ok(),
+    )?;
+    hedera.refresh().await?;
+    let account_id = hedera.ready_account().ok_or_else(|| anyhow::anyhow!(hedera.not_ready_message()))?;
+    let client = Client::new(Wallet { account_id, private_key: hedera.private_key() });
 
-    println!("agent   {}", env.account_id);
+    println!("agent   {account_id}");
     println!("mandate {}", env.agent_ens_name);
     println!("prompt  \"{}\"", env.prompt);
     println!();
@@ -73,11 +81,7 @@ async fn main() -> Result<()> {
     println!();
     println!("── payment ──────────────────────────────────────────────");
     println!("  POST {}&agent={}", chosen.quote.infer_url, env.agent_ens_name);
-    let signature = std::env::var("AGENT_KEY")
-        .ok()
-        .filter(|k| !k.trim().is_empty())
-        .map(|k| mandate::AgentKey::parse(&k).and_then(|key| key.sign(&chosen.quote.quote_id, &env.agent_ens_name)))
-        .transpose()?;
+    let signature = Some(keys.agent_key(&env.agent_ens_name).sign(&chosen.quote.quote_id, &env.agent_ens_name)?);
     match client
         .purchase(chosen, &env.agent_ens_name, env.budget_atomic, signature.as_deref())
         .await?

@@ -9,10 +9,6 @@ name = "agent"
 path = "src/bin/agent.rs"
 
 [[bin]]
-name = "associate-token"
-path = "src/bin/associate_token.rs"
-
-[[bin]]
 name = "agent-runner"
 path = "src/bin/agent_runner/main.rs"
 

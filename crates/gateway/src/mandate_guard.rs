@@ -259,6 +259,10 @@ mod tests {
             broker: None,
             ops: None,
             models: None,
+            wallet: Arc::new(
+                common::hedera_wallet::GeneratedWallet::new(&[5u8; 32], "testnet", Some("http://localhost:0".into()), None)
+                    .unwrap(),
+            ),
         }
     }
 

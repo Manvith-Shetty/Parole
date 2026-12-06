@@ -63,16 +63,26 @@ async fn main() -> Result<()> {
     };
     tracing::info!(mode = ?mandate_mode, "mandate guard configured");
 
+    mandate::keys::refuse_raw_keys()?;
+    let keys = mandate::KeyFile::from_env()?;
+    let wallet = Arc::new(common::hedera_wallet::GeneratedWallet::new(
+        keys.secret(mandate::keys::HEDERA).as_slice(),
+        &cfg.network,
+        std::env::var("MIRROR_URL").ok(),
+        std::env::var("HEDERA_USDC").ok(),
+    )?);
+    wallet.spawn_watch("gateway");
+    tracing::info!(wallet = %wallet.describe(), file = %keys.path().display(), "gateway Hedera wallet (pays for HCS messages)");
+
     let hcs_tx = match &cfg.hcs {
         Some(hcs_cfg) => {
-            let tx = hcs::spawn_publisher(&cfg.network, hcs_cfg)?;
+            let tx = hcs::spawn_publisher(Arc::clone(&wallet), hcs_cfg)?;
             tracing::info!(topic = %hcs_cfg.topic_id, "publishing receipts and refusals to HCS");
             Some(tx)
         }
         None => {
             tracing::warn!(
-                "HCS receipts disabled; set HEDERA_OPERATOR_ID, HEDERA_OPERATOR_KEY and \
-                 HCS_TOPIC_ID to enable the on-chain audit trail"
+                "HCS receipts disabled; create a topic from the dashboard (Wallets) and set HCS_TOPIC_ID"
             );
             None
         }
@@ -163,6 +173,7 @@ async fn main() -> Result<()> {
         broker: broker.clone(),
         ops,
         models,
+        wallet,
     };
 
     if let Some(broker) = broker {
@@ -177,6 +188,7 @@ async fn main() -> Result<()> {
         .route("/v1/authorize", post(routes::authorize))
         .route("/v1/resources", get(routes::resources))
         .route("/v1/spent", get(routes::spent))
+        .route("/v1/wallet", get(routes::wallet))
         .route("/v1/ops/health", get(routes::ops_health))
         .route("/v1/ops/scenarios", get(routes::ops_scenarios))
         .route(
@@ -188,7 +200,8 @@ async fn main() -> Result<()> {
 
     let mut admin = Router::new()
         .route("/v1/resources/{id}/stop", post(routes::stop_resource))
-        .route("/v1/ops/chaos", post(routes::ops_chaos));
+        .route("/v1/ops/chaos", post(routes::ops_chaos))
+        .route("/v1/admin/topic", post(routes::create_topic));
     if state.mandate_mock.is_some() {
         admin = admin
             .route("/v1/mandate/seed", post(routes::mandate_seed))

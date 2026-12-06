@@ -3,12 +3,9 @@ pragma solidity ^0.8.20;
 import "./LeashTree.sol";
 
 interface DeployVm {
-    function envUint(string calldata) external view returns (uint256);
-    function envAddress(string calldata) external view returns (address);
     function envOr(string calldata, address) external view returns (address);
     function envOr(string calldata, string calldata) external view returns (string memory);
-    function addr(uint256) external pure returns (address);
-    function startBroadcast(uint256) external;
+    function startBroadcast() external;
     function stopBroadcast() external;
 }
 
@@ -23,13 +20,12 @@ contract DeployQuarantine is LeashTree {
     }
 
     function run() external {
-        uint256 deployerKey = vm.envUint("DEPLOYER_KEY");
-        address deployer = vm.addr(deployerKey);
+        address deployer = msg.sender;
         Actors memory a = Actors({
             owner: deployer,
-            watcher: vm.envAddress("WATCHER_ADDRESS"),
-            trader: vm.envAddress("TRADER_ADDRESS"),
-            fixer: vm.envAddress("FIXER_ADDRESS"),
+            watcher: vm.envOr("WATCHER_ADDRESS", deployer),
+            trader: vm.envOr("TRADER_ADDRESS", deployer),
+            fixer: vm.envOr("FIXER_ADDRESS", deployer),
             rootSigner: vm.envOr("ROOT_SIGNER", address(0)),
             agentSigner: vm.envOr("AGENT_SIGNER", address(0)),
             subSigner: vm.envOr("SUB_SIGNER", address(0))
@@ -40,10 +36,11 @@ contract DeployQuarantine is LeashTree {
 
         (bool shown,) = CONSOLE.staticcall(abi.encodeWithSignature("log(string,uint256)", "Deployed from block", block.number));
         shown;
-        vm.startBroadcast(deployerKey);
+        vm.startBroadcast();
         Tree memory t = _build(n, p, a, version);
         vm.stopBroadcast();
 
+        _show("Owner (root, your wallet)", deployer);
         _show("TopRegistry (holds root)", address(t.top));
         _show("Registry under root", address(t.rootReg));
         _show("Registry under agent.root", address(t.agentReg));

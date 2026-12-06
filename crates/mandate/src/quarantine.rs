@@ -28,13 +28,18 @@ pub struct EnsQuarantiner {
 impl EnsQuarantiner {
     pub fn new(rpc_url: Url, top_registry: Address, watcher_key: &str) -> anyhow::Result<Self> {
         let signer: PrivateKeySigner = watcher_key.trim().trim_start_matches("0x").parse()?;
+        Ok(Self::with_signer(rpc_url, top_registry, signer))
+    }
+
+    #[must_use]
+    pub fn with_signer(rpc_url: Url, top_registry: Address, signer: PrivateKeySigner) -> Self {
         let watcher = signer.address();
         let provider = ProviderBuilder::new().wallet(signer).connect_http(rpc_url).erased();
-        Ok(Self {
+        Self {
             provider,
             top_registry,
             watcher,
-        })
+        }
     }
 
     #[must_use]

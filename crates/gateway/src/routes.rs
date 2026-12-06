@@ -33,12 +33,37 @@ pub struct AppState {
     pub broker: Option<Arc<Broker>>,
     pub ops: Option<Arc<Ops>>,
     pub models: Option<Arc<common::models::ModelPicker>>,
+    pub wallet: Arc<common::hedera_wallet::GeneratedWallet>,
 }
 
 impl AppState {
     #[must_use]
     pub fn model(&self) -> String {
         self.models.as_ref().map_or_else(|| self.config.model.clone(), |m| m.current())
+    }
+}
+
+pub async fn wallet(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "hedera": state.wallet.describe(), "topic": state.config.hcs.as_ref().map(|h| h.topic_id.clone()) }))
+}
+
+#[derive(serde::Deserialize)]
+pub struct TopicBody {
+    #[serde(default)]
+    pub also: Vec<String>,
+}
+
+pub async fn create_topic(State(state): State<AppState>, Json(body): Json<TopicBody>) -> Response {
+    let mut also = Vec::new();
+    for raw in &body.also {
+        match hedera::PublicKey::from_str_der(raw.trim()) {
+            Ok(key) => also.push(key),
+            Err(e) => return error(StatusCode::BAD_REQUEST, &format!("bad public key {raw}: {e}")),
+        }
+    }
+    match crate::hcs::create_topic(&state.wallet, &also).await {
+        Ok(topic) => Json(serde_json::json!({ "topic": topic.to_string() })).into_response(),
+        Err(e) => error(StatusCode::CONFLICT, &format!("{e:#}")),
     }
 }
 
