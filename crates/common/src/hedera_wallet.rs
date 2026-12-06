@@ -37,6 +37,7 @@ pub struct GeneratedWallet {
     mirror: String,
     usdc: String,
     http: reqwest::Client,
+    auto_association: bool,
     inner: RwLock<Inner>,
 }
 
@@ -68,8 +69,30 @@ impl GeneratedWallet {
                 .filter(|u| !u.trim().is_empty())
                 .unwrap_or_else(|| mirror::default_usdc(network).to_owned()),
             http: reqwest::Client::new(),
+            auto_association: false,
             inner: RwLock::new(Inner { account: None, status: Status::Unfunded, error: None }),
         })
+    }
+
+    #[must_use]
+    pub const fn with_auto_association(mut self) -> Self {
+        self.auto_association = true;
+        self
+    }
+
+    #[must_use]
+    pub fn usdc(&self) -> &str {
+        &self.usdc
+    }
+
+    #[must_use]
+    pub fn mirror(&self) -> &str {
+        &self.mirror
+    }
+
+    #[must_use]
+    pub fn network(&self) -> &str {
+        &self.network
     }
 
     #[must_use]
@@ -144,7 +167,12 @@ impl GeneratedWallet {
             return Ok(Status::Unfunded);
         };
         let account = AccountId::from_str(&found.account)?;
-        let associated = mirror::holds_token(&self.http, &self.mirror, &found.account, &self.usdc).await?;
+        let associated = if self.auto_association {
+            let held = mirror::token_relationships(&self.http, &self.mirror, &found.account).await?;
+            mirror::can_receive(&held, &self.usdc, found.max_auto_associations)
+        } else {
+            mirror::holds_token(&self.http, &self.mirror, &found.account, &self.usdc).await?
+        };
         if found.has_key && associated {
             self.set(Some(account), Status::Ready, None);
             return Ok(Status::Ready);
@@ -152,9 +180,7 @@ impl GeneratedWallet {
         self.set(Some(account), Status::Activating, None);
         let client = self.client().ok_or_else(|| anyhow::anyhow!("no account yet"))?;
         let outcome = async {
-            TokenAssociateTransaction::new()
-                .account_id(account)
-                .token_ids([TokenId::from_str(&self.usdc)?])
+            associate_tx(account, TokenId::from_str(&self.usdc)?)
                 .execute(&client)
                 .await?
                 .get_receipt(&client)
@@ -164,7 +190,7 @@ impl GeneratedWallet {
         .await;
         if let Err(error) = outcome {
             let text = error.to_string();
-            if !text.contains("ALREADY_ASSOCIATED") {
+            if !error.downcast_ref::<hedera::Error>().is_some_and(already_associated) {
                 self.set(Some(account), Status::Activating, Some(text.clone()));
                 anyhow::bail!("activating the Hedera wallet failed: {text}");
             }
@@ -207,9 +233,57 @@ impl GeneratedWallet {
     }
 }
 
+#[must_use]
+pub fn associate_tx(account: AccountId, token: TokenId) -> TokenAssociateTransaction {
+    let mut tx = TokenAssociateTransaction::new();
+    tx.account_id(account).token_ids([token]);
+    tx
+}
+
+#[must_use]
+pub const fn failed_with(error: &hedera::Error) -> Option<hedera::Status> {
+    match error {
+        hedera::Error::ReceiptStatus { status, .. } | hedera::Error::TransactionPreCheckStatus { status, .. } => Some(*status),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn already_associated(error: &hedera::Error) -> bool {
+    failed_with(error) == Some(hedera::Status::TokenAlreadyAssociatedToAccount)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_existing_association_is_not_an_error() {
+        let already = hedera::Error::ReceiptStatus { status: hedera::Status::TokenAlreadyAssociatedToAccount, transaction_id: None };
+        assert!(already_associated(&already));
+        let other = hedera::Error::ReceiptStatus { status: hedera::Status::InsufficientPayerBalance, transaction_id: None };
+        assert!(!already_associated(&other));
+        assert_eq!(failed_with(&other), Some(hedera::Status::InsufficientPayerBalance));
+    }
+
+    #[test]
+    fn the_association_names_the_account_and_the_token() {
+        let account = AccountId::new(0, 0, 4242);
+        let token = TokenId::new(0, 0, 429_274);
+        let mut tx = associate_tx(account, token);
+        tx.transaction_id(hedera::TransactionId::generate(account)).node_account_ids([AccountId::new(0, 0, 3)]);
+        tx.freeze().unwrap();
+        assert_eq!(tx.get_account_id(), Some(account));
+        assert_eq!(tx.get_token_ids(), &[token]);
+        assert!(!tx.to_bytes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn auto_association_is_opt_in() {
+        let wallet = GeneratedWallet::new(&[7u8; 32], "testnet", None, None).unwrap();
+        assert!(!wallet.auto_association);
+        assert!(wallet.with_auto_association().auto_association);
+    }
 
     #[test]
     fn a_generated_wallet_starts_unfunded_with_an_evm_address() {

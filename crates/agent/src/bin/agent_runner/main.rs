@@ -3,7 +3,9 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod accounts;
 mod autopilot;
+mod parole;
 mod taint;
 mod trader;
 
@@ -44,8 +46,10 @@ struct Runner {
     autopilot: autopilot::Config,
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
     watcher: taint::Watcher,
+    paroles: parole::Paroles,
     trader: Option<trader::Trader>,
     agent_names: Vec<String>,
+    accounts: accounts::Accounts,
 }
 
 impl Runner {
@@ -78,6 +82,7 @@ impl Runner {
             "trader_account": get_from_env_unsafe::<String>("PAROLE_ACCOUNT").ok().filter(|v| !v.trim().is_empty()),
             "signers": signers,
             "hedera": self.hedera.describe(),
+            "agent_accounts": self.accounts.describe(self.hedera.account()),
             "quarantine": self.watcher.mode(),
             "trading": self.trader.is_some(),
         })
@@ -129,6 +134,13 @@ async fn main() -> Result<()> {
     hedera.spawn_watch("agents");
     let watcher = taint::Watcher::from_env(&keys)?;
     let trader = trader::Trader::from_env(&keys);
+    let agent_names: Vec<String> = get_from_env_unsafe::<String>("AGENT_NAMES")
+        .unwrap_or_else(|_| "root,agent.root,sub.agent.root".into())
+        .split(',')
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let accounts = accounts::Accounts::from_env(&keys, &hedera, &agent_names, watcher.mode())?;
 
     let runner = Arc::new(Runner {
         hedera,
@@ -156,13 +168,10 @@ async fn main() -> Result<()> {
         autopilot: autopilot::Config::from_env(),
         pilot: Arc::new(std::sync::Mutex::new(autopilot::State::default())),
         watcher,
+        paroles: parole::Paroles::from_env(&hedera_network),
         trader,
-        agent_names: get_from_env_unsafe::<String>("AGENT_NAMES")
-            .unwrap_or_else(|_| "root,agent.root,sub.agent.root".into())
-            .split(',')
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .collect(),
+        agent_names,
+        accounts,
         keys,
     });
     if runner.keys.created() {
@@ -170,6 +179,8 @@ async fn main() -> Result<()> {
     }
     tracing::info!(wallets = %runner.wallets(), "agent wallets");
     autopilot::spawn_watcher(Arc::clone(&runner));
+    parole::spawn(Arc::clone(&runner));
+    accounts::spawn(Arc::clone(&runner));
     runner.ai.spawn_ready("runner");
 
     let app = Router::new()
@@ -249,6 +260,7 @@ async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
         "ai_provider": runner.ai.llm().map(|l| l.provider().id()),
         "quarantine": runner.watcher.mode(),
         "trader": runner.trader.is_some(),
+        "agent_accounts": if runner.accounts.on() { "on" } else { "off" },
     }))
 }
 
@@ -661,12 +673,14 @@ struct Bought {
 
 async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> Result<Option<Bought>> {
     let Order { agent, service, prompt, max_output_tokens, budget, job, action, only_provider, await_audit } = order;
-    let client = Client::new(runner.wallet()?);
+    let wallet = accounts::wallet_for(runner, agent).await?;
+    let payer = wallet.account_id.to_string();
+    let client = Client::new(wallet);
     emit(json!({
         "step": "start",
         "agent": agent,
         "service": service,
-        "payer": runner.payer(),
+        "payer": payer,
         "prompt": prompt,
         "budget_atomic": budget,
         "max_output_tokens": max_output_tokens,
@@ -800,8 +814,31 @@ async fn purchase(runner: &Runner, order: Order<'_>, emit: &impl Fn(Value)) -> R
                 emit(json!({ "step": "payment_required", "requirements": requirements }));
             }
         }
-        emit(json!({ "step": "paying", "payer": runner.payer() }));
-        let outcome = match client.purchase(offer, agent, budget, signature.as_deref()).await {
+        let mut funded = None;
+        if runner.accounts.on() {
+            let paying = runner.accounts.paying(agent).await?;
+            match runner.accounts.top_up(runner, agent, offer.quote.amount, &offer.quote.asset.id).await {
+                Ok(f) => {
+                    if let Some(pulled) = f.event {
+                        emit(pulled);
+                    }
+                    funded = Some((paying, f.available));
+                }
+                Err(error) => {
+                    emit(json!({ "step": "payment_failed", "message": format!("{error:#}") }));
+                    return Ok(None);
+                }
+            }
+        }
+        emit(json!({ "step": "paying", "payer": payer }));
+        let attempt = client.purchase(offer, agent, budget, signature.as_deref()).await;
+        if let Some((paying, available)) = funded.take() {
+            if !matches!(attempt, Ok(PurchaseOutcome::MandateRejected { .. })) {
+                runner.accounts.paid(agent, available, offer.quote.amount);
+            }
+            drop(paying);
+        }
+        let outcome = match attempt {
             Ok(outcome) => outcome,
             Err(error) => {
                 emit(json!({ "step": "payment_failed", "message": format!("{error:#}") }));

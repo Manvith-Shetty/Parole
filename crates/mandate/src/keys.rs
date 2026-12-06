@@ -13,6 +13,7 @@ pub const DEFAULT_KEY_FILE: &str = ".parole/keys.json";
 pub const WATCHER: &str = "watcher";
 pub const TRADER: &str = "trader";
 pub const HEDERA: &str = "hedera";
+pub const HEDERA_AGENT: &str = "hedera-agent";
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -103,6 +104,11 @@ impl KeyFile {
     }
 
     #[must_use]
+    pub fn hedera_agent_secret(&self, name: &str) -> B256 {
+        self.secret(&format!("{HEDERA_AGENT}:{name}"))
+    }
+
+    #[must_use]
     pub fn agent_key(&self, name: &str) -> AgentKey {
         AgentKey::from_signer(self.signer(&format!("signer:{name}")))
     }
@@ -172,6 +178,17 @@ mod tests {
         assert_ne!(keys.address(WATCHER), keys.address(TRADER));
         assert_ne!(keys.agent_key("sub.agent.root").address(), keys.agent_key("agent.root").address());
         assert_ne!(keys.address(WATCHER), KeyFile::from_seed(B256::repeat_byte(8)).address(WATCHER));
+    }
+
+    #[test]
+    fn every_agent_gets_its_own_hedera_secret() {
+        let keys = KeyFile::from_seed(B256::repeat_byte(7));
+        let agent = keys.hedera_agent_secret("agent.root");
+        assert_eq!(agent, KeyFile::from_seed(B256::repeat_byte(7)).hedera_agent_secret("agent.root"));
+        assert_ne!(agent, keys.hedera_agent_secret("sub.agent.root"));
+        assert_ne!(agent, keys.secret(HEDERA));
+        assert_ne!(agent, keys.secret("signer:agent.root"));
+        assert_ne!(agent, KeyFile::from_seed(B256::repeat_byte(8)).hedera_agent_secret("agent.root"));
     }
 
     #[test]
