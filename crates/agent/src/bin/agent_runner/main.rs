@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
-use common::models::{ModelPicker, model_unavailable};
+use common::ai::{AiStore, Ask, Credentials, Llm, Provider};
 use common::utils::get_from_env_unsafe;
 use meter::{AssetInfo, ComputeOffer, InferResponse, JobSpec, OpsAction, QuoteRequest, ServiceManifest};
 use serde::Deserialize;
@@ -39,7 +39,7 @@ struct Runner {
     max_atomic: u64,
     max_output_tokens: u64,
     token: Option<String>,
-    planner: Option<Arc<ModelPicker>>,
+    ai: Arc<AiStore>,
     busy: Arc<Mutex<Option<Instant>>>,
     autopilot: autopilot::Config,
     pilot: Arc<std::sync::Mutex<autopilot::State>>,
@@ -141,14 +141,16 @@ async fn main() -> Result<()> {
         topic_id: get_from_env_unsafe::<String>("HCS_TOPIC_ID").ok().filter(|t| !t.is_empty()),
         max_atomic: get_from_env_unsafe("RUNNER_MAX_ATOMIC").unwrap_or(10_000),
         max_output_tokens: get_from_env_unsafe("MAX_OUTPUT_TOKENS").unwrap_or(128),
-        planner: get_from_env_unsafe::<String>("HF_TOKEN")
-            .ok()
-            .filter(|t| !t.trim().is_empty())
-            .map(|token| {
-                let spec: String = get_from_env_unsafe("PLANNER_MODEL")
-                    .unwrap_or_else(|_| "meta-llama/Llama-3.1-8B-Instruct,auto".into());
-                Arc::new(ModelPicker::new("https://router.huggingface.co/v1", Some(token), &spec))
-            }),
+        ai: AiStore::from_env(get_from_env_unsafe::<String>("HF_TOKEN").ok().filter(|t| !t.trim().is_empty()).map(|token| {
+            (
+                Provider::Huggingface,
+                Credentials::new(
+                    Some(token),
+                    Some(get_from_env_unsafe("PLANNER_MODEL").unwrap_or_else(|_| "meta-llama/Llama-3.1-8B-Instruct,auto".into())),
+                    None,
+                ),
+            )
+        }))?,
         token,
         busy: Arc::new(Mutex::new(None)),
         autopilot: autopilot::Config::from_env(),
@@ -168,13 +170,7 @@ async fn main() -> Result<()> {
     }
     tracing::info!(wallets = %runner.wallets(), "agent wallets");
     autopilot::spawn_watcher(Arc::clone(&runner));
-    if let Some(planner) = runner.planner.clone() {
-        tokio::spawn(async move {
-            if let Err(error) = planner.resolve(&[]).await {
-                tracing::warn!(%error, "no planner model answered; compute tasks use rules until one does");
-            }
-        });
-    }
+    runner.ai.spawn_ready("runner");
 
     let app = Router::new()
         .route("/v1/runner", get(info))
@@ -187,6 +183,8 @@ async fn main() -> Result<()> {
         .route("/v1/autopilot/respond", post(autopilot::respond_route))
         .route("/v1/autopilot/chaos", post(autopilot::chaos_route))
         .route("/v1/trade", post(trader::trade_route))
+        .route("/v1/admin/ai", get(ai_settings_route).post(ai_save_route))
+        .route("/v1/admin/ai/{provider}", axum::routing::delete(ai_forget_route))
         .with_state(Arc::clone(&runner));
 
     let addr = format!("0.0.0.0:{port}");
@@ -247,10 +245,51 @@ async fn info(State(runner): State<Arc<Runner>>) -> Json<Value> {
         "max_atomic": runner.max_atomic,
         "max_output_tokens": runner.max_output_tokens,
         "requires_token": runner.token.is_some(),
-        "planner": runner.planner.as_ref().map(|p| p.current()),
+        "planner": runner.ai.llm().map(|l| l.current()),
+        "ai_provider": runner.ai.llm().map(|l| l.provider().id()),
         "quarantine": runner.watcher.mode(),
         "trader": runner.trader.is_some(),
     }))
+}
+
+fn ai_gate(runner: &Runner, headers: &HeaderMap) -> Option<Response> {
+    if runner.token.is_none() {
+        return Some(refuse(
+            StatusCode::FORBIDDEN,
+            "set RUNNER_TOKEN on the runner before connecting an AI provider; API keys are only accepted behind a token",
+        ));
+    }
+    (!authorized(runner, headers)).then(|| refuse(StatusCode::UNAUTHORIZED, "missing or wrong runner token"))
+}
+
+async fn ai_settings_route(State(runner): State<Arc<Runner>>, headers: HeaderMap) -> Response {
+    if let Some(refused) = ai_gate(&runner, &headers) {
+        return refused;
+    }
+    Json(runner.ai.describe()).into_response()
+}
+
+async fn ai_save_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, Json(update): Json<common::ai::Update>) -> Response {
+    if let Some(refused) = ai_gate(&runner, &headers) {
+        return refused;
+    }
+    match runner.ai.save(update).await {
+        Ok(described) => Json(described).into_response(),
+        Err(e) => refuse(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+    }
+}
+
+async fn ai_forget_route(State(runner): State<Arc<Runner>>, headers: HeaderMap, axum::extract::Path(provider): axum::extract::Path<String>) -> Response {
+    if let Some(refused) = ai_gate(&runner, &headers) {
+        return refused;
+    }
+    let Some(provider) = Provider::parse(&provider) else {
+        return refuse(StatusCode::NOT_FOUND, "unknown AI provider");
+    };
+    match runner.ai.forget(provider) {
+        Ok(described) => Json(described).into_response(),
+        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+    }
 }
 
 async fn wallets_route(State(runner): State<Arc<Runner>>) -> Json<Value> {
@@ -498,8 +537,8 @@ async fn plan_job(runner: &Runner, task: &str, offers: &[ComputeOffer]) -> (JobS
     let images: Vec<String> = offers.iter().flat_map(|o| o.images.clone()).collect();
     let max_minutes = offers.iter().map(|o| o.max_minutes).max().unwrap_or(10).max(1);
 
-    if let Some(planner) = &runner.planner {
-        match ask_planner(planner, task, &images, max_minutes).await {
+    if let Some(planner) = runner.ai.llm() {
+        match ask_planner(&planner, task, &images, max_minutes).await {
             Ok((job, model)) if images.contains(&job.image) && (1..=max_minutes).contains(&job.minutes) => {
                 return (job, model, None);
             }
@@ -516,53 +555,22 @@ async fn plan_job(runner: &Runner, task: &str, offers: &[ComputeOffer]) -> (JobS
     (rules_plan(task, &images, max_minutes), "rules".into(), None)
 }
 
-async fn ask_planner(planner: &ModelPicker, task: &str, images: &[String], max_minutes: u64) -> Result<(JobSpec, String)> {
+async fn ask_planner(planner: &Llm, task: &str, images: &[String], max_minutes: u64) -> Result<(JobSpec, String)> {
     let system = format!(
-        "You plan container jobs for an infrastructure agent. Reply with one JSON object and nothing else: \
-         {{\"image\": string, \"command\": string, \"minutes\": integer}}. \
-         image must be one of: {}. minutes between 1 and {max_minutes}. \
-         command is a POSIX sh command for that image; use \"\" to run the image's default service (e.g. a Redis server). \
-         Keep the process alive for the whole time if the task is a service; print useful output.",
+        "You plan container jobs for an infrastructure agent. Reply with one JSON object and nothing else:          {{\"image\": string, \"command\": string, \"minutes\": integer}}.          image must be one of: {}. minutes between 1 and {max_minutes}.          command is a POSIX sh command for that image; use \"\" to run the image's default service (e.g. a Redis server).          Keep the process alive for the whole time if the task is a service; print useful output.",
         images.join(", ")
     );
-    let ask = |model: String| {
-        let system = system.clone();
-        async move {
-            let mut request = reqwest::Client::new()
-                .post(format!("{}/chat/completions", planner.base_url()))
-                .timeout(Duration::from_secs(25))
-                .json(&json!({
-                    "model": model,
-                    "messages": [
-                        { "role": "system", "content": system },
-                        { "role": "user", "content": task },
-                    ],
-                    "max_tokens": 200,
-                    "temperature": 0.2,
-                }));
-            if let Some(key) = planner.api_key() {
-                request = request.bearer_auth(key);
-            }
-            let response = request.send().await?;
-            let status = response.status();
-            let body = response.text().await?;
-            Ok::<_, anyhow::Error>((status, body))
-        }
-    };
-
-    let mut model = planner.current();
-    let (mut status, mut body) = ask(model.clone()).await?;
-    if model_unavailable(status.as_u16(), &body) {
-        model = planner.resolve(std::slice::from_ref(&model)).await?;
-        (status, body) = ask(model.clone()).await?;
-    }
-    anyhow::ensure!(status.is_success(), "planner model answered {status}: {}", body.chars().take(160).collect::<String>());
-    let response: Value = serde_json::from_str(&body).context("planner response wasn't JSON")?;
-    let content = response["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+    let reply = tokio::time::timeout(
+        Duration::from_secs(90),
+        planner.ask(&Ask { system: Some(&system), prompt: task, max_tokens: 300 }),
+    )
+    .await
+    .context("the planner model took too long")??;
+    let content = reply.text;
     let start = content.find('{').context("no JSON in the planner's answer")?;
     let end = content.rfind('}').context("no JSON in the planner's answer")?;
     let job: JobSpec = serde_json::from_str(&content[start..=end]).context("planner JSON didn't parse")?;
-    Ok((JobSpec { extend: None, ..job }, model))
+    Ok((JobSpec { extend: None, ..job }, reply.model))
 }
 
 fn rules_plan(task: &str, images: &[String], max_minutes: u64) -> JobSpec {

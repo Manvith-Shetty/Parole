@@ -6,7 +6,6 @@ use axum::routing::{get, post};
 use gateway::env::{Config, MandateMode};
 use gateway::hcs::{self, ReceiptHook, ReceiptLog};
 use gateway::compute::Broker;
-use common::models::ModelPicker;
 use gateway::ops::Ops;
 use gateway::ledger::SpendLedger;
 use gateway::mandate_guard::{self, AnyResolver};
@@ -27,18 +26,10 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let mut cfg = Config::from_env().map_err(|e| anyhow::anyhow!(e))?;
+    let cfg = Config::from_env().map_err(|e| anyhow::anyhow!(e))?;
 
-    let models = cfg
-        .upstream
-        .as_ref()
-        .map(|u| Arc::new(ModelPicker::new(&u.base_url, u.api_key.clone(), &u.model)));
-    if let Some(models) = &models {
-        match models.resolve(&[]).await {
-            Ok(model) => cfg.model = model,
-            Err(error) => tracing::warn!(%error, "no model answered yet; requests will keep trying"),
-        }
-    }
+    let ai = common::ai::AiStore::from_env(cfg.upstream.clone())?;
+    ai.spawn_ready("gateway");
     let cfg = Arc::new(cfg);
     let quotes = Arc::new(QuoteStore::new(cfg.quote_ttl_secs));
     let receipts = Arc::new(ReceiptLog::default());
@@ -172,7 +163,7 @@ async fn main() -> Result<()> {
         ledger,
         broker: broker.clone(),
         ops,
-        models,
+        ai,
         wallet,
     };
 
@@ -201,7 +192,9 @@ async fn main() -> Result<()> {
     let mut admin = Router::new()
         .route("/v1/resources/{id}/stop", post(routes::stop_resource))
         .route("/v1/ops/chaos", post(routes::ops_chaos))
-        .route("/v1/admin/topic", post(routes::create_topic));
+        .route("/v1/admin/topic", post(routes::create_topic))
+        .route("/v1/admin/ai", get(routes::ai_settings).post(routes::ai_save))
+        .route("/v1/admin/ai/{provider}", axum::routing::delete(routes::ai_forget));
     if state.mandate_mock.is_some() {
         admin = admin
             .route("/v1/mandate/seed", post(routes::mandate_seed))

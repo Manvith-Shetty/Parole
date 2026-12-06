@@ -1,3 +1,4 @@
+use common::ai::{Credentials, Provider};
 use common::utils::get_from_env_unsafe;
 use meter::{AssetInfo, PriceModel};
 use r402_hedera::chain::{HederaAddress, HederaChainReference, HederaTokenDeployment};
@@ -54,21 +55,22 @@ fn non_empty(key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-pub const HF_ROUTER: &str = "https://router.huggingface.co/v1";
 pub const HF_DEFAULT_MODEL: &str = "meta-llama/Llama-3.1-8B-Instruct,auto";
+
+pub type Upstream = (Provider, Credentials);
 
 fn upstream_from_env() -> Option<Upstream> {
     if let Some(base_url) = non_empty("OPENAI_BASE_URL") {
-        return Some(Upstream {
-            base_url,
-            model: non_empty("OPENAI_MODEL").unwrap_or_else(|| "auto".into()),
-            api_key: non_empty("OPENAI_API_KEY"),
-        });
+        return Some((
+            Provider::Custom,
+            Credentials::new(non_empty("OPENAI_API_KEY"), non_empty("OPENAI_MODEL").or_else(|| Some("auto".into())), Some(base_url)),
+        ));
     }
-    non_empty("HF_TOKEN").map(|token| Upstream {
-        base_url: non_empty("HF_BASE_URL").unwrap_or_else(|| HF_ROUTER.into()),
-        model: non_empty("HF_MODEL").unwrap_or_else(|| HF_DEFAULT_MODEL.into()),
-        api_key: Some(token),
+    non_empty("HF_TOKEN").map(|token| {
+        (
+            Provider::Huggingface,
+            Credentials::new(Some(token), non_empty("HF_MODEL").or_else(|| Some(HF_DEFAULT_MODEL.into())), non_empty("HF_BASE_URL")),
+        )
     })
 }
 
@@ -79,13 +81,6 @@ fn describe(category: &str) -> &'static str {
         "data" => "Metered data feed, priced per query",
         _ => "LLM inference, priced per token",
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct Upstream {
-    pub base_url: String,
-    pub model: String,
-    pub api_key: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,7 +171,7 @@ impl Config {
             provider: get_from_env_unsafe("PROVIDER_NAME").unwrap_or_else(|_| "provider-a".into()),
             model: upstream.as_ref().map_or_else(
                 || get_from_env_unsafe("MODEL").unwrap_or_else(|_| "echo-1".into()),
-                |u| u.model.split(',').next().unwrap_or_default().trim().to_owned(),
+                |(_, creds)| creds.model.as_deref().unwrap_or_default().split(',').next().unwrap_or_default().trim().to_owned(),
             ),
             port,
             base_url: Url::parse(&base_url).map_err(|e| format!("BASE_URL must be a valid URL: {e}"))?,

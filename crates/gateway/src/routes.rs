@@ -32,14 +32,14 @@ pub struct AppState {
     pub ledger: Arc<SpendLedger>,
     pub broker: Option<Arc<Broker>>,
     pub ops: Option<Arc<Ops>>,
-    pub models: Option<Arc<common::models::ModelPicker>>,
+    pub ai: Arc<common::ai::AiStore>,
     pub wallet: Arc<common::hedera_wallet::GeneratedWallet>,
 }
 
 impl AppState {
     #[must_use]
     pub fn model(&self) -> String {
-        self.models.as_ref().map_or_else(|| self.config.model.clone(), |m| m.current())
+        self.ai.llm().map(|l| l.current()).filter(|m| !m.is_empty() && m != "auto").unwrap_or_else(|| self.config.model.clone())
     }
 }
 
@@ -267,8 +267,9 @@ pub async fn infer(State(state): State<AppState>, Query(query): Query<InferQuery
         };
     }
 
+    let llm = state.ai.llm();
     let completion = match inference::run(
-        state.models.as_deref(),
+        llm.as_deref(),
         &cfg.model,
         &quote.prompt,
         quote.max_output_tokens,
@@ -399,6 +400,42 @@ pub async fn admin_only(
         None => {}
     }
     next.run(request).await
+}
+
+fn ai_locked() -> Option<Response> {
+    admin_token().is_none().then(|| {
+        error(StatusCode::FORBIDDEN, "set ADMIN_TOKEN on the gateway before connecting an AI provider; API keys are only accepted behind a token")
+    })
+}
+
+pub async fn ai_settings(State(state): State<AppState>) -> Response {
+    if let Some(locked) = ai_locked() {
+        return locked;
+    }
+    Json(state.ai.describe()).into_response()
+}
+
+pub async fn ai_save(State(state): State<AppState>, Json(update): Json<common::ai::Update>) -> Response {
+    if let Some(locked) = ai_locked() {
+        return locked;
+    }
+    match state.ai.save(update).await {
+        Ok(described) => Json(described).into_response(),
+        Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+    }
+}
+
+pub async fn ai_forget(State(state): State<AppState>, axum::extract::Path(provider): axum::extract::Path<String>) -> Response {
+    if let Some(locked) = ai_locked() {
+        return locked;
+    }
+    let Some(provider) = common::ai::Provider::parse(&provider) else {
+        return error(StatusCode::NOT_FOUND, "unknown AI provider");
+    };
+    match state.ai.forget(provider) {
+        Ok(described) => Json(described).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}")),
+    }
 }
 
 pub async fn spent(State(state): State<AppState>) -> Response {

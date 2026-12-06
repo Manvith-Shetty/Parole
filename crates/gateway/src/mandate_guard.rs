@@ -258,7 +258,7 @@ mod tests {
             ledger: Arc::new(crate::ledger::SpendLedger::new("http://localhost:0", None, "0.0.0")),
             broker: None,
             ops: None,
-            models: None,
+            ai: common::ai::AiStore::open(std::env::temp_dir().join("leash-gateway-test-ai-none.json"), None).unwrap(),
             wallet: Arc::new(
                 common::hedera_wallet::GeneratedWallet::new(&[5u8; 32], "testnet", Some("http://localhost:0".into()), None)
                     .unwrap(),

@@ -1,6 +1,7 @@
 import { useLeash } from '../lib/store'
 import type { Network, NotificationSettings } from '../lib/types'
 import { PageHeader } from '../components/layout/PageHeader'
+import { AiProviders } from '../components/settings/AiProviders'
 import { Card, CardHead } from '../components/common/Card'
 import { Button } from '../components/common/Button'
 import { Checkbox, Radio } from '../components/common/Field'
@@ -124,6 +125,8 @@ function LiveSettings() {
     <>
       <PageHeader title="Settings" />
       <div className="grid max-w-2xl gap-4">
+        <AiProviders />
+
         <Card>
           <CardHead title="Shared agent wallet" hint="Every demo agent pays from this one Hedera account. The ENS name is what the gateway checks and what spend is attributed to." />
           <dl className="mt-3 divide-y divide-hairline">
