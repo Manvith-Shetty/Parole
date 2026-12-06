@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 pub const DEFAULT_BASE: &str = "https://trade-api.gateway.uniswap.org/v1";
 pub const SEPOLIA: u64 = 11_155_111;
 pub const APPROVAL_PROXY: &str = "0x0000000085E102724e78eCd2F45DC9cA239Affad";
+pub const AGENT_INFO_HEADER: &str = "x-agent-info";
 
 #[derive(Debug, Clone)]
 pub struct QuoteAsk {
@@ -90,16 +91,21 @@ impl UniswapApi {
         parse_swap(&body)
     }
 
-    async fn post(&self, path: &str, body: &Value) -> Result<Value> {
-        let response = self
-            .http
+    fn request(&self, path: &str, body: &Value) -> reqwest::RequestBuilder {
+        self.http
             .post(format!("{}/{path}", self.base))
             .header("x-api-key", &self.key)
             .header("x-permit2-disabled", "true")
             .header("x-universal-router-version", "2.1.2")
+            .header(AGENT_INFO_HEADER, agent_info())
             .header("accept", "application/json")
             .json(body)
             .timeout(std::time::Duration::from_secs(20))
+    }
+
+    async fn post(&self, path: &str, body: &Value) -> Result<Value> {
+        let response = self
+            .request(path, body)
             .send()
             .await
             .with_context(|| format!("calling Uniswap /{path}"))?;
@@ -112,6 +118,16 @@ impl UniswapApi {
         }
         Ok(value)
     }
+}
+
+#[must_use]
+pub fn agent_info() -> String {
+    json!({
+        "decision_origin": "autonomous",
+        "integration_name": "parole",
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+    .to_string()
 }
 
 fn amount(v: &Value) -> Option<u128> {
@@ -241,5 +257,25 @@ mod tests {
         assert_eq!(body["tokenInChainId"], 11_155_111);
         assert_eq!(body["protocols"], json!(["V2", "V3", "V4"]));
         assert_eq!(body["swapper"], "0xacc");
+    }
+
+    #[test]
+    fn quote_and_swap_requests_carry_the_agent_info_header() {
+        let api = UniswapApi::new("k", DEFAULT_BASE, SEPOLIA);
+        for path in ["quote", "swap"] {
+            let request = api.request(path, &json!({})).build().unwrap();
+            assert_eq!(request.url().as_str(), format!("{DEFAULT_BASE}/{path}"));
+            let headers = request.headers();
+            assert_eq!(headers.get_all(AGENT_INFO_HEADER).iter().count(), 1, "sent once");
+            let raw = headers[AGENT_INFO_HEADER].to_str().unwrap();
+            assert!(raw.len() <= 1024 && raw.bytes().all(|b| (0x20..=0x7e).contains(&b)));
+            let info: Value = serde_json::from_str(raw).unwrap();
+            assert_eq!(info["decision_origin"], "autonomous");
+            assert_eq!(info["integration_name"], "parole");
+            assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+            assert_eq!(info.as_object().unwrap().len(), 3);
+            assert_eq!(headers["x-permit2-disabled"], "true");
+            assert_eq!(headers["x-api-key"], "k");
+        }
     }
 }
